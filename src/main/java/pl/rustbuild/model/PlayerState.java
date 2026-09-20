@@ -1,0 +1,47 @@
+package pl.rustbuild.model;
+
+import pl.rustbuild.*;
+import pl.rustbuild.listener.*;
+import pl.rustbuild.manager.*;
+import pl.rustbuild.model.*;
+import pl.rustbuild.build.*;
+import pl.rustbuild.util.*;
+import pl.rustbuild.command.*;
+
+import org.bukkit.Location;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public final class PlayerState {
+
+    public PieceType piece =
+            PieceType.FOUNDATION;
+
+    /*
+     * Podstawowy poziom budowania:
+     * SLOMA / TWIG.
+     */
+    public Tier tier =
+            Tier.TWIG;
+
+    /** 0..3 (x90 stopni) */
+    public int rot = 0;
+
+    /**
+     * Pozycje, w ktorych gracz aktualnie
+     * widzi falszywe bloki preview.
+     */
+    public final List<Location> ghost =
+            new ArrayList<Location>();
+
+    public String lastSig = "";
+
+    public int age = 0;
+
+    /** Czy actionbar HUD planu jest aktualnie wyswietlany. */
+    public boolean buildHudVisible = false;
+
+    public long nextPlaceAt;
+    public long nextMessageAt;
+}

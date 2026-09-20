@@ -1,0 +1,129 @@
+# Czy gracze w trybie CREATIVE buduja za darmo
+creative-free: true
+
+# Damage konstrukcji od recznego niszczenia
+break-damage: 1
+
+# Damage konstrukcji od wybuchu
+explosion-damage: 300
+
+# Autosave konstrukcji
+autosave-minutes: 5
+
+sounds:
+  structure-hit:
+    enabled: true
+    # Cichy odglos zombie uderzajacego w drewniane drzwi.
+    volume: 0.35
+    pitch: 1.15
+
+tool-cupboard:
+  radius: 30
+  separation-buffer: 5
+  # Trzeba podejsc blisko fizycznej Szafy, aby otworzyc GUI albo ja zniszczyc.
+  interaction-distance: 2.0
+
+chat:
+  # Adventure MiniMessage: gradienty, RGB, hover/click itd.
+  player-format: "<gradient:#22d3ee:#60a5fa><name></gradient><dark_gray>: </dark_gray><white><message>"
+  op-format: "<gradient:#991b1b:#b91c1c:#dc2626:#ff4d4d><name></gradient><dark_gray>: </dark_gray><white><message>"
+
+demolition:
+  refund: 0.5
+
+raid:
+  fuse-seconds: 8
+  radius: 4
+  damage: 350
+
+
+# ==================================================
+# BARYLKI
+# ==================================================
+barrels:
+  # Maksymalna liczba aktywnych barylek na jednym swiecie
+  max-per-world: 40
+
+
+# ==================================================
+# SKALKI
+# ==================================================
+rocks:
+  # Cala skalka ma wspolne 10000 HP
+  hp: 10000
+
+  # Pierwsze kopniecie automatycznie wykrywa skalke
+  auto-detect: true
+
+  # Jedno PELNE wykopanie stone = 1 damage
+  damage-per-break: 1
+
+  # Bardzo malo EXP
+  exp-chance: 0.10
+  exp-amount: 1
+
+  drops:
+    COBBLESTONE:
+      chance: 1.0
+      amount: 1
+
+    IRON_ORE:
+      chance: 0.10
+      amount: 1
+
+    DIAMOND:
+      chance: 0.01
+      amount: 1
+
+
+# ==================================================
+# DRZEWA
+# ==================================================
+trees:
+  # Cale drzewo ma wspolne 1000 HP
+  hp: 1000
+
+  # Automatyczna rejestracja
+  auto-detect: true
+
+  # Jedno PELNE wykopanie LOG = 1 damage
+  damage-per-break: 1
+
+  # Bardzo lekki EXP
+  exp-chance: 0.08
+  exp-amount: 1
+
+# ==================================================
+# SAFE ZONE / OUTPOST (RustWorldGen)
+# ==================================================
+safe-zone:
+  # Glowny swiat z generatorem RustWorldGen
+  world: world
+  # Outpost z generatora jest wycentrowany na 0/0
+  center-x: 0
+  center-z: 0
+  # Wlasciwa strefa PVP OFF / ochrony blokow. Lekko wieksza od poprzedniej.
+  radius: 64
+  # Rustowych konstrukcji i Szaf nie mozna stawiac jeszcze kawalek dalej,
+  # zeby bazy nie przyklejaly sie bezposrednio do murow Outpostu.
+  no-build-radius: 120
+  bossbar: true
+
+# ==================================================
+# LOSOWY SPAWN / RESPAWN
+# ==================================================
+random-spawn:
+  world: world
+  # Gracz bez lozka pojawia sie losowo poza Safe Zone
+  min-radius: 140
+  max-radius: 1800
+  attempts: 48
+
+
+# ==================================================
+# SLEEPERS / OFFLINE BODY
+# ==================================================
+sleepers:
+  enabled: true
+  # HP duszka pozostajacego po wylogowaniu
+  hp: 100

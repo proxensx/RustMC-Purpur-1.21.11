@@ -1,0 +1,566 @@
+package pl.rustbuild.manager;
+
+import pl.rustbuild.*;
+import pl.rustbuild.listener.*;
+import pl.rustbuild.manager.*;
+import pl.rustbuild.model.*;
+import pl.rustbuild.build.*;
+import pl.rustbuild.util.*;
+import pl.rustbuild.command.*;
+
+import org.bukkit.*;
+import org.bukkit.block.Block;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.event.*;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.scheduler.BukkitTask;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.*;
+
+/** Gabka "Szafa" pelniaca role Tool Cupboard i chroniaca teren bazy. */
+public final class ToolCupboardManager implements Listener, CommandExecutor {
+    public static final String NAME = ChatColor.GOLD + "Szafa";
+    private static final String MENU_TITLE = ChatColor.DARK_GRAY + "Szafa - autoryzowani";
+    private static final String LIST_TITLE = ChatColor.DARK_GRAY + "Twoje szafy";
+    private final RustBuildPlugin plugin;
+    private static NamespacedKey cupboardKey;
+    private final NamespacedKey authorizedPlayerKey;
+    private final Map<String, UUID> cupboards = new HashMap<String, UUID>();
+    private final Map<String, Set<UUID>> authorized = new HashMap<String, Set<UUID>>();
+
+    private static final long RAID_MILLIS = 60_000L;
+    private final Map<String, Long> raidUntil = new HashMap<String, Long>();
+    private final Map<UUID, BossBar> territoryBars = new HashMap<UUID, BossBar>();
+    private BukkitTask territoryHudTask;
+
+    public ToolCupboardManager(RustBuildPlugin plugin) {
+        this.plugin = plugin;
+        cupboardKey = new NamespacedKey(plugin, "tool_cupboard");
+        authorizedPlayerKey = new NamespacedKey(plugin, "cupboard_authorized_player");
+    }
+
+    public static ItemStack createItem() {
+        ItemStack item = new ItemStack(Material.SPONGE);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(Text.mini("<gradient:#f59e0b:#fde047><bold>Szafa</bold></gradient>"));
+        meta.getPersistentDataContainer().set(cupboardKey, org.bukkit.persistence.PersistentDataType.BYTE, (byte) 1);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    public static boolean isItem(ItemStack item) {
+        if (item == null || item.getType() != Material.SPONGE || !item.hasItemMeta()) return false;
+        ItemMeta meta = item.getItemMeta();
+        return meta.getPersistentDataContainer().has(cupboardKey, org.bukkit.persistence.PersistentDataType.BYTE)
+                || java.util.Objects.equals(meta.displayName(), Text.legacy(NAME));
+    }
+
+    public boolean place(Player player, Block block) {
+        int radius = Math.max(1, plugin.getConfig().getInt("tool-cupboard.radius", 30));
+        int buffer = Math.max(0, plugin.getConfig().getInt("tool-cupboard.separation-buffer", 5));
+        double minDistance = radius * 2.0D + buffer;
+        for (Map.Entry<String, UUID> entry : cupboards.entrySet()) {
+            Location other = parse(entry.getKey());
+            if (other == null || !other.getWorld().equals(block.getWorld())) continue;
+            // Dwie strefy Szaf nie moga na siebie nachodzic - nawet tego samego gracza.
+            // Dodatkowy buffer zostawia mala przerwe miedzy granicami terenow.
+            if (other.distanceSquared(block.getLocation()) < minDistance * minDistance) return false;
+        }
+        String k = key(block);
+        cupboards.put(k, player.getUniqueId());
+        Set<UUID> set = new LinkedHashSet<UUID>();
+        set.add(player.getUniqueId());
+        authorized.put(k, set);
+        save();
+        return true;
+    }
+
+    public boolean isCupboard(Block block) { return cupboards.containsKey(key(block)); }
+    public UUID owner(Block block) { return cupboards.get(key(block)); }
+
+    /** Maksymalny dystans fizycznej obslugi Szafy (PPM / niszczenie). */
+    public boolean canInteract(Player player, Block block) {
+        if (player == null || block == null || block.getWorld() != player.getWorld()) return false;
+        double max = Math.max(1.0D, plugin.getConfig().getDouble("tool-cupboard.interaction-distance", 2.0D));
+        Location center = block.getLocation().add(0.5D, 0.5D, 0.5D);
+        return player.getEyeLocation().distanceSquared(center) <= max * max;
+    }
+
+    public void remove(Block block) {
+        String k = key(block);
+        cupboards.remove(k);
+        authorized.remove(k);
+        raidUntil.remove(k);
+        save();
+    }
+
+    public List<Location> locations() {
+        List<Location> result = new ArrayList<Location>();
+        for (String k : cupboards.keySet()) { Location l=parse(k); if(l!=null) result.add(l); }
+        return result;
+    }
+
+    private boolean validCupboard(String k) {
+        Location l = parse(k);
+        return l != null && l.getBlock().getType() == Material.SPONGE && cupboards.containsKey(k);
+    }
+
+    public boolean hasTerritory(Location location) {
+        double radius = Math.max(1, plugin.getConfig().getInt("tool-cupboard.radius",30));
+        for (String k : cupboards.keySet()) {
+            if (!validCupboard(k)) continue;
+            Location tc=parse(k);
+            if (tc.getWorld().equals(location.getWorld()) && tc.distanceSquared(location)<=radius*radius) return true;
+        }
+        return false;
+    }
+
+    public boolean isAuthorized(Player player, Location location) {
+        double radius = Math.max(1, plugin.getConfig().getInt("tool-cupboard.radius",30));
+        boolean found=false;
+        for (Map.Entry<String,UUID> entry:cupboards.entrySet()) {
+            String k=entry.getKey(); if(!validCupboard(k)) continue;
+            Location tc=parse(k);
+            if (!tc.getWorld().equals(location.getWorld()) || tc.distanceSquared(location)>radius*radius) continue;
+            found=true;
+            Set<UUID> set=authorized.get(k);
+            if (set!=null && set.contains(player.getUniqueId())) continue;
+            return false;
+        }
+        return found;
+    }
+
+    /** Zachowane dla starego kodu: true tylko gdy jest TC i gracz ma autoryzacje. */
+    public boolean ownsTerritory(Player player, Location location) { return isAuthorized(player, location); }
+
+    public boolean canBuild(Player player, Location location) {
+        if (!hasTerritory(location)) return true;
+        return isAuthorized(player, location);
+    }
+
+    private String territoryKeyAt(Location location) {
+        if (location == null || location.getWorld() == null) return null;
+
+        double radius = Math.max(1, plugin.getConfig().getInt("tool-cupboard.radius", 30));
+        double radiusSq = radius * radius;
+        String found = null;
+        double best = Double.MAX_VALUE;
+
+        for (String k : cupboards.keySet()) {
+            if (!validCupboard(k)) continue;
+            Location tc = parse(k);
+            if (tc == null || !tc.getWorld().equals(location.getWorld())) continue;
+
+            double distance = tc.distanceSquared(location);
+            if (distance <= radiusSq && distance < best) {
+                best = distance;
+                found = k;
+            }
+        }
+
+        return found;
+    }
+
+    public void triggerRaid(Location location) {
+        String k = territoryKeyAt(location);
+        if (k == null) return;
+        raidUntil.put(k, System.currentTimeMillis() + RAID_MILLIS);
+    }
+
+    public long raidRemainingMillis(Location location) {
+        String k = territoryKeyAt(location);
+        if (k == null) return 0L;
+
+        Long until = raidUntil.get(k);
+        if (until == null) return 0L;
+
+        long remaining = until - System.currentTimeMillis();
+        if (remaining <= 0L) {
+            raidUntil.remove(k);
+            return 0L;
+        }
+        return remaining;
+    }
+
+    public boolean isRaidActive(Location location) {
+        return raidRemainingMillis(location) > 0L;
+    }
+
+    private boolean isAuthorizedForKey(Player player, String k) {
+        Set<UUID> set = authorized.get(k);
+        return set != null && set.contains(player.getUniqueId());
+    }
+
+    private String ownerName(String k) {
+        UUID owner = cupboards.get(k);
+        if (owner == null) return "brak wlasciciela";
+
+        String name = Bukkit.getOfflinePlayer(owner).getName();
+        return name == null ? owner.toString().substring(0, 8) : name;
+    }
+
+    public void startTerritoryHud() {
+        if (territoryHudTask != null) return;
+
+        territoryHudTask = Bukkit.getScheduler().runTaskTimer(plugin, new Runnable() {
+            @Override
+            public void run() {
+                updateTerritoryHud();
+            }
+        }, 10L, 10L);
+    }
+
+    private void updateTerritoryHud() {
+        // Najpierw usuwamy bossbary graczy, ktorzy wyszli z serwera.
+        Iterator<Map.Entry<UUID, BossBar>> iterator = territoryBars.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<UUID, BossBar> entry = iterator.next();
+            Player online = Bukkit.getPlayer(entry.getKey());
+            if (online == null || !online.isOnline()) {
+                entry.getValue().removeAll();
+                iterator.remove();
+            }
+        }
+
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            // Safe Zone ma wlasny bossbar i zawsze ma pierwszenstwo nad HUD-em TC.
+            if (plugin.safeZone() != null && plugin.safeZone().isInside(player.getLocation())) {
+                hideTerritoryBar(player);
+                continue;
+            }
+
+            String k = territoryKeyAt(player.getLocation());
+            if (k == null) {
+                hideTerritoryBar(player);
+                continue;
+            }
+
+            boolean friendly = isAuthorizedForKey(player, k);
+            long remaining = 0L;
+            Long until = raidUntil.get(k);
+            if (until != null) {
+                remaining = until - System.currentTimeMillis();
+                if (remaining <= 0L) {
+                    raidUntil.remove(k);
+                    remaining = 0L;
+                }
+            }
+
+            String title;
+            if (friendly) {
+                title = ChatColor.GREEN + "Znajdujesz sie na przyjaznym terenie";
+            } else {
+                title = ChatColor.RED + "Znajdujesz sie na terenie szafy: "
+                        + ChatColor.WHITE + ownerName(k);
+            }
+
+            if (remaining > 0L) {
+                int seconds = Math.max(1, (int) Math.ceil(remaining / 1000.0D));
+                String time = seconds >= 60 ? "1 min" : seconds + " s";
+                title += ChatColor.DARK_GRAY + " | "
+                        + ChatColor.RED + "Raid: " + ChatColor.WHITE + time;
+            }
+
+            BossBar bar = territoryBars.get(player.getUniqueId());
+            if (bar == null) {
+                bar = Bukkit.createBossBar(title, friendly ? BarColor.GREEN : BarColor.RED, BarStyle.SOLID);
+                bar.addPlayer(player);
+                territoryBars.put(player.getUniqueId(), bar);
+            }
+
+            bar.setTitle(title);
+            bar.setColor(friendly ? BarColor.GREEN : BarColor.RED);
+            bar.setStyle(BarStyle.SOLID);
+            bar.setVisible(true);
+            bar.setProgress(remaining > 0L
+                    ? Math.max(0.01D, Math.min(1.0D, remaining / (double) RAID_MILLIS))
+                    : 1.0D);
+        }
+    }
+
+    private void hideTerritoryBar(Player player) {
+        BossBar bar = territoryBars.remove(player.getUniqueId());
+        if (bar != null) bar.removeAll();
+    }
+
+    @EventHandler
+    public void territoryQuit(PlayerQuitEvent event) {
+        hideTerritoryBar(event.getPlayer());
+    }
+
+    public void close() {
+        if (territoryHudTask != null) {
+            territoryHudTask.cancel();
+            territoryHudTask = null;
+        }
+        for (BossBar bar : territoryBars.values()) bar.removeAll();
+        territoryBars.clear();
+        raidUntil.clear();
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(ChatColor.RED + "Tej komendy moze uzyc tylko gracz.");
+            return true;
+        }
+
+        openAuthorizedCupboards(player);
+        return true;
+    }
+
+    /** Otwiera liste wszystkich aktywnych Szaf, w ktorych gracz ma autoryzacje. */
+    public void openAuthorizedCupboards(Player player) {
+        AuthorizedCupboardsHolder holder = new AuthorizedCupboardsHolder();
+        Inventory inv = holder.getInventory();
+
+        ItemStack filler = new ItemStack(Material.BLACK_STAINED_GLASS_PANE);
+        ItemMeta fillerMeta = filler.getItemMeta();
+        fillerMeta.setDisplayName(" ");
+        filler.setItemMeta(fillerMeta);
+        for (int i = 0; i < inv.getSize(); i++) inv.setItem(i, filler);
+
+        int[] contentSlots = {
+                10,11,12,13,14,15,16,
+                19,20,21,22,23,24,25,
+                28,29,30,31,32,33,34,
+                37,38,39,40,41,42,43
+        };
+
+        List<String> keys = new ArrayList<String>();
+        for (String k : cupboards.keySet()) {
+            if (!validCupboard(k)) continue;
+            Set<UUID> set = authorized.get(k);
+            if (set != null && set.contains(player.getUniqueId())) keys.add(k);
+        }
+
+        keys.sort(new Comparator<String>() {
+            @Override
+            public int compare(String a, String b) {
+                Location la = parse(a);
+                Location lb = parse(b);
+                if (la == null && lb == null) return 0;
+                if (la == null) return 1;
+                if (lb == null) return -1;
+
+                boolean aSame = la.getWorld().equals(player.getWorld());
+                boolean bSame = lb.getWorld().equals(player.getWorld());
+                if (aSame != bSame) return aSame ? -1 : 1;
+                if (aSame) return Double.compare(la.distanceSquared(player.getLocation()), lb.distanceSquared(player.getLocation()));
+                return a.compareToIgnoreCase(b);
+            }
+        });
+
+        int shown = 0;
+        for (String k : keys) {
+            if (shown >= contentSlots.length) break;
+            Location location = parse(k);
+            if (location == null) continue;
+
+            ItemStack item = new ItemStack(Material.SPONGE);
+            ItemMeta meta = item.getItemMeta();
+            meta.setDisplayName(ChatColor.GOLD + "Szafa #" + (shown + 1));
+
+            List<String> lore = new ArrayList<String>();
+            lore.add(ChatColor.GRAY + "Wlasciciel: " + ChatColor.WHITE + ownerName(k));
+            lore.add(ChatColor.GRAY + "Koordynaty: " + ChatColor.WHITE
+                    + location.getBlockX() + ", " + location.getBlockY() + ", " + location.getBlockZ());
+            if (location.getWorld().equals(player.getWorld())) {
+                int distance = (int) Math.round(Math.sqrt(location.distanceSquared(player.getLocation())));
+                lore.add(ChatColor.GRAY + "Odleglosc: " + ChatColor.WHITE + distance + " blokow");
+            }
+            if (isRaidActive(location)) {
+                int seconds = Math.max(1, (int) Math.ceil(raidRemainingMillis(location) / 1000.0D));
+                int minutes = seconds / 60;
+                int rest = seconds % 60;
+                String time = minutes > 0
+                        ? String.format(java.util.Locale.US, "%d:%02d", minutes, rest)
+                        : rest + " s";
+                lore.add(ChatColor.RED + "Raid: " + ChatColor.WHITE + time);
+            } else {
+                lore.add(ChatColor.GRAY + "Raid: " + ChatColor.GREEN + "Brak");
+            }
+            meta.setLore(lore);
+            item.setItemMeta(meta);
+            inv.setItem(contentSlots[shown], item);
+            shown++;
+        }
+
+        if (shown == 0) {
+            ItemStack none = new ItemStack(Material.BARRIER);
+            ItemMeta meta = none.getItemMeta();
+            meta.setDisplayName(ChatColor.RED + "Brak autoryzowanych Szaf");
+            meta.setLore(Arrays.asList(ChatColor.GRAY + "Nie masz aktualnie autoryzacji w zadnej Szafie."));
+            none.setItemMeta(meta);
+            inv.setItem(22, none);
+        }
+
+        ItemStack info = new ItemStack(Material.MAP);
+        ItemMeta infoMeta = info.getItemMeta();
+        infoMeta.setDisplayName(ChatColor.YELLOW + "Twoje Szafy");
+        infoMeta.setLore(Arrays.asList(
+                ChatColor.GRAY + "Pokazano: " + ChatColor.WHITE + shown + ChatColor.GRAY + "/" + keys.size(),
+                ChatColor.DARK_GRAY + "Lista obejmuje tylko aktywne Szafy z Twoja autoryzacja."
+        ));
+        info.setItemMeta(infoMeta);
+        inv.setItem(49, info);
+
+        player.openInventory(inv);
+    }
+
+    public void openMenu(Player player, Block block) {
+        if (!isCupboard(block)) return;
+        String k=key(block);
+        CupboardMenuHolder holder = new CupboardMenuHolder(k);
+        Inventory inv=holder.getInventory();
+        ItemStack filler=new ItemStack(Material.BLACK_STAINED_GLASS_PANE); ItemMeta fm=filler.getItemMeta(); fm.setDisplayName(" "); filler.setItemMeta(fm);
+        for(int i=0;i<54;i++) inv.setItem(i,filler);
+
+        Set<UUID> set=authorized.get(k); if(set==null){set=new LinkedHashSet<UUID>(); authorized.put(k,set);}
+        int slot=0;
+        for(UUID id:new LinkedHashSet<UUID>(set)) {
+            if(slot>=36) break;
+            String n=Bukkit.getOfflinePlayer(id).getName(); if(n==null) n=id.toString().substring(0,8);
+            ItemStack skull=new ItemStack(Material.PLAYER_HEAD);
+            SkullMeta sm=(SkullMeta)skull.getItemMeta(); sm.setOwner(n); sm.setDisplayName(ChatColor.GREEN+n);
+            sm.setLore(Arrays.asList(ChatColor.GRAY+"Autoryzowany", ChatColor.YELLOW+"Kliknij, aby usunac"));
+            sm.getPersistentDataContainer().set(authorizedPlayerKey, PersistentDataType.STRING, id.toString());
+            skull.setItemMeta(sm);
+            inv.setItem(slot++,skull);
+        }
+        ItemStack add=new ItemStack(Material.EMERALD); ItemMeta am=add.getItemMeta(); am.setDisplayName(ChatColor.GREEN+"Autoryzuj siebie"); am.setLore(Arrays.asList(ChatColor.GRAY+"Dodaje Cie do tej Szafy")); add.setItemMeta(am); inv.setItem(45,add);
+        ItemStack clear=new ItemStack(Material.REDSTONE_BLOCK); ItemMeta cm=clear.getItemMeta(); cm.setDisplayName(ChatColor.RED+"Wyczysc autoryzowanych"); cm.setLore(Arrays.asList(ChatColor.GRAY+"Usuwa wszystkich, takze wlasciciela")); clear.setItemMeta(cm); inv.setItem(53,clear);
+        player.openInventory(inv);
+    }
+
+    @EventHandler(priority=EventPriority.HIGHEST)
+    public void menuClick(InventoryClickEvent e) {
+        if(!(e.getWhoClicked() instanceof Player)) return;
+        Inventory top = e.getView().getTopInventory();
+        if (top.getHolder() instanceof AuthorizedCupboardsHolder) {
+            e.setCancelled(true);
+            return;
+        }
+        if (!(top.getHolder() instanceof CupboardMenuHolder holder)) return;
+        e.setCancelled(true); Player p=(Player)e.getWhoClicked(); String k=holder.cupboardKey;
+        if(k==null || !validCupboard(k)){p.closeInventory(); return;}
+        UUID owner=cupboards.get(k); Set<UUID> set=authorized.get(k); if(set==null){set=new LinkedHashSet<UUID>(); authorized.put(k,set);}
+        int raw=e.getRawSlot(); if(raw<0 || raw>=top.getSize()) return;
+        if(raw==45){
+            // Gdy Szafa nie ma wlasciciela, pierwsza osoba ktora sie autoryzuje przejmuje Szafe.
+            if(owner==null){
+                cupboards.put(k,p.getUniqueId());
+                owner=p.getUniqueId();
+                p.sendMessage(ChatColor.GOLD+"Przejales te Szafe.");
+            }
+            if (set.add(p.getUniqueId())) p.sendMessage(ChatColor.GREEN+"Zostales autoryzowany w tej Szafie.");
+            else p.sendMessage(ChatColor.YELLOW+"Juz jestes autoryzowany w tej Szafie.");
+            save(); refreshMenu(p,k); return; }
+        if(raw==53){
+            if(owner!=null && !p.getUniqueId().equals(owner)){p.sendMessage(ChatColor.RED+"Tylko wlasciciel Szafy moze wyczyscic liste."); return;}
+            set.clear();
+            // Wyczyszczenie autoryzowanych porzuca Szafe: od tej chwili nie ma wlasciciela.
+            cupboards.put(k,null);
+            save(); p.sendMessage(ChatColor.YELLOW+"Wyczyszczono autoryzowanych. Szafa nie ma teraz wlasciciela i moze zostac przejeta."); refreshMenu(p,k); return; }
+        ItemStack it=e.getCurrentItem(); if(it==null || it.getType()!=Material.PLAYER_HEAD || !(it.getItemMeta() instanceof SkullMeta)) return;
+        SkullMeta sm=(SkullMeta)it.getItemMeta(); String name=ChatColor.stripColor(sm.getDisplayName()); UUID target=null;
+        String targetRaw=sm.getPersistentDataContainer().get(authorizedPlayerKey, PersistentDataType.STRING);
+        if(targetRaw!=null){try{target=UUID.fromString(targetRaw);}catch(IllegalArgumentException ignored){}}
+        if(target==null) for(UUID id:set){String n=Bukkit.getOfflinePlayer(id).getName(); if(n!=null && n.equalsIgnoreCase(name)){target=id;break;}}
+        if(target==null) return;
+        if(owner!=null && !p.getUniqueId().equals(owner)){p.sendMessage(ChatColor.RED+"Tylko wlasciciel Szafy moze usuwac osoby."); return;}
+        if(owner!=null && target.equals(owner)){p.sendMessage(ChatColor.RED+"Aby usunac wlasciciela, uzyj Wyczysc autoryzowanych."); return;}
+        set.remove(target); save(); p.sendMessage(ChatColor.YELLOW+"Usunieto "+name+" z autoryzowanych."); refreshMenu(p,k);
+    }
+
+    @EventHandler(priority=EventPriority.HIGHEST)
+    public void menuDrag(InventoryDragEvent e) {
+        InventoryHolder holder = e.getView().getTopInventory().getHolder();
+        if (holder instanceof CupboardMenuHolder || holder instanceof AuthorizedCupboardsHolder) {
+            e.setCancelled(true);
+        }
+    }
+
+    private void refreshMenu(Player player, String k) {
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!player.isOnline() || !validCupboard(k)) {
+                player.closeInventory();
+                return;
+            }
+            Location location = parse(k);
+            if (location != null) openMenu(player, location.getBlock());
+        });
+    }
+
+    private static final class AuthorizedCupboardsHolder implements InventoryHolder {
+        private final Inventory inventory;
+
+        private AuthorizedCupboardsHolder() {
+            this.inventory = Bukkit.createInventory(this, 54, LIST_TITLE);
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
+    }
+
+    private static final class CupboardMenuHolder implements InventoryHolder {
+        private final String cupboardKey;
+        private final Inventory inventory;
+
+        private CupboardMenuHolder(String cupboardKey) {
+            this.cupboardKey = cupboardKey;
+            this.inventory = Bukkit.createInventory(this, 54, MENU_TITLE);
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
+    }
+
+    private String key(Block block) { return block.getWorld().getName()+":"+block.getX()+":"+block.getY()+":"+block.getZ(); }
+    private Location parse(String value) {
+        String[] parts=value.split(":"); if(parts.length!=4)return null; World world=Bukkit.getWorld(parts[0]); if(world==null)return null;
+        try{return new Location(world,Integer.parseInt(parts[1]),Integer.parseInt(parts[2]),Integer.parseInt(parts[3]));}catch(NumberFormatException ignored){return null;}
+    }
+    private File file(){return new File(plugin.getDataFolder(),"cupboards.yml");}
+
+    public void save() {
+        YamlConfiguration yaml=new YamlConfiguration();
+        for(Map.Entry<String,UUID> entry:cupboards.entrySet()) {
+            String k=entry.getKey(); yaml.set("cupboards."+k, entry.getValue()==null ? "NONE" : entry.getValue().toString());
+            Set<UUID> set=authorized.get(k); if(set!=null){List<String> ids=new ArrayList<String>(); for(UUID id:set)ids.add(id.toString()); yaml.set("authorized."+k,ids);}
+        }
+        try{plugin.getDataFolder().mkdirs();yaml.save(file());}catch(IOException ex){plugin.getLogger().warning("Nie udalo sie zapisac cupboards.yml: "+ex.getMessage());}
+    }
+
+    public void load() {
+        File f=file(); if(!f.exists())return; YamlConfiguration yaml=YamlConfiguration.loadConfiguration(f); ConfigurationSection section=yaml.getConfigurationSection("cupboards"); if(section==null)return;
+        for(String k:section.getKeys(false)) {
+            try { String ownerRaw=section.getString(k); UUID owner=(ownerRaw==null || "NONE".equalsIgnoreCase(ownerRaw)) ? null : UUID.fromString(ownerRaw); cupboards.put(k,owner); Set<UUID> set=new LinkedHashSet<UUID>();
+                for(String raw:yaml.getStringList("authorized."+k)){try{set.add(UUID.fromString(raw));}catch(Exception ignored){}}
+                authorized.put(k,set);
+            } catch(Exception ignored){plugin.getLogger().warning("Pominieto uszkodzona Szafe: "+k);}
+        }
+    }
+}

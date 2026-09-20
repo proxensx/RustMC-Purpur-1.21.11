@@ -1,0 +1,36 @@
+package pl.rustbuild.listener;
+
+import org.bukkit.Bukkit;
+import org.bukkit.World;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mannequin;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.CreatureSpawnEvent;
+
+/** Blokuje wszystkie naturalne i sztuczne spawny mobow na mapie RustMC. */
+public final class NoMobSpawnListener implements Listener {
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onCreatureSpawn(CreatureSpawnEvent event) {
+        // Mannequiny (i legacy ArmorStandy) sa uzywane przez RustMC jako offline body/sleepers.
+        // Paper potrafi przepuscic ich spawn przez CreatureSpawnEvent, wiec
+        // nie mozemy ich lapac razem z normalnymi mobami.
+        if (event.getEntity() instanceof ArmorStand || event.getEntity() instanceof Mannequin) return;
+        event.setCancelled(true);
+    }
+
+    /** Czyści moby, ktore byly juz zaladowane przed uruchomieniem pluginu. */
+    public void purgeExisting() {
+        for (World world : Bukkit.getWorlds()) {
+            for (LivingEntity entity : world.getLivingEntities()) {
+                if (entity instanceof Player) continue;
+                if (entity instanceof ArmorStand || entity instanceof Mannequin) continue;
+                entity.remove();
+            }
+        }
+    }
+}

@@ -1,0 +1,372 @@
+package pl.rustbuild.manager;
+
+import pl.rustbuild.*;
+import pl.rustbuild.listener.*;
+import pl.rustbuild.manager.*;
+import pl.rustbuild.model.*;
+import pl.rustbuild.build.*;
+import pl.rustbuild.util.*;
+import pl.rustbuild.command.*;
+
+import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
+import org.bukkit.Material;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.*;
+
+public final class DropManager implements Listener, CommandExecutor {
+
+    public static final String MAIN_TITLE = ChatColor.GOLD + "Drop " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Kategorie";
+    public static final String ROCK_TITLE = ChatColor.GOLD + "Drop " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Skalka";
+    public static final String TREE_TITLE = ChatColor.GOLD + "Drop " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Drzewo";
+
+    private final RustBuildPlugin plugin;
+    private final Random random = new Random();
+    private final Map<UUID, Set<String>> disabled = new HashMap<UUID, Set<String>>();
+
+    private static final class DropDef {
+        final String key;
+        final String label;
+        final Material material;
+        final short data;
+        final double chance;
+        final boolean fortune;
+        final boolean actionbar;
+
+        DropDef(String key, String label, Material material, short data, double chance, boolean fortune, boolean actionbar) {
+            this.key = key;
+            this.label = label;
+            this.material = material;
+            this.data = data;
+            this.chance = chance;
+            this.fortune = fortune;
+            this.actionbar = actionbar;
+        }
+    }
+
+    private final List<DropDef> rockDrops = Arrays.asList(
+            new DropDef("COBBLESTONE", "Cobblestone", Material.COBBLESTONE, (short) 0, 1.00D, true, false),
+            new DropDef("COAL", "Wegiel", Material.COAL, (short) 0, 0.32D, true, true),
+            new DropDef("IRON_ORE", "Iron Ore", Material.IRON_ORE, (short) 0, 0.18D, true, true),
+            new DropDef("GOLD_ORE", "Gold Ore", Material.GOLD_ORE, (short) 0, 0.07D, true, true),
+            new DropDef("REDSTONE", "Redstone", Material.REDSTONE, (short) 0, 0.10D, true, true),
+            new DropDef("CLAY_BALL", "Clay Ball", Material.CLAY_BALL, (short) 0, 0.15D, true, true),
+            new DropDef("EMERALD", "Emerald", Material.EMERALD, (short) 0, 0.025D, true, true),
+            new DropDef("DIAMOND", "Diament", Material.DIAMOND, (short) 0, 0.01D, true, true)
+    );
+
+    private final List<DropDef> treeDrops = Arrays.asList(
+            // Fortune na siekierze zwieksza liczbe logow z kazdego trafienia drzewa.
+            new DropDef("OAK_LOG", "Oak Log", Material.OAK_LOG, (short) 0, 1.00D, true, true),
+            new DropDef("APPLE", "Apple", Material.APPLE, (short) 0, 0.08D, true, true),
+            new DropDef("OAK_SAPLING", "Oak Sapling", Material.OAK_SAPLING, (short) 0, 0.08D, false, true)
+    );
+
+    // Dwie linie dropu ze skalki. Diament jest bezposrednio pod cobblestone.
+    private static final int[] ROCK_SLOTS = {10, 11, 12, 13, 14, 15, 16, 19};
+
+    public DropManager(RustBuildPlugin plugin) {
+        this.plugin = plugin;
+        load();
+    }
+
+    public void openMain(Player p) {
+        Inventory inv = Bukkit.createInventory(null, 27, MAIN_TITLE);
+        fill(inv);
+        inv.setItem(11, item(Material.STONE, ChatColor.YELLOW + "Skalka", Arrays.asList(ChatColor.GRAY + "Kliknij, aby ustawic drop ze skalek")));
+        inv.setItem(15, item(Material.OAK_LOG, (short) 0, ChatColor.YELLOW + "Drzewo", Arrays.asList(ChatColor.GRAY + "Kliknij, aby ustawic drop z drzew")));
+        p.openInventory(inv);
+    }
+
+    private void openRock(Player p) {
+        Inventory inv = Bukkit.createInventory(null, 36, ROCK_TITLE);
+        fill(inv);
+        for (int i = 0; i < rockDrops.size() && i < ROCK_SLOTS.length; i++) {
+            inv.setItem(ROCK_SLOTS[i], toggleItem(p, rockDrops.get(i)));
+        }
+        inv.setItem(27, categoryToggleItem(p, rockDrops, "Caly drop ze skalki"));
+        inv.setItem(31, item(Material.ARROW, ChatColor.RED + "Powrot", Arrays.asList(ChatColor.GRAY + "Kliknij, aby wrocic")));
+        p.openInventory(inv);
+    }
+
+    private void openTree(Player p) {
+        Inventory inv = Bukkit.createInventory(null, 27, TREE_TITLE);
+        fill(inv);
+        inv.setItem(11, toggleItem(p, treeDrops.get(0)));
+        inv.setItem(13, toggleItem(p, treeDrops.get(1)));
+        inv.setItem(15, toggleItem(p, treeDrops.get(2)));
+        inv.setItem(18, categoryToggleItem(p, treeDrops, "Caly drop z drzewa"));
+        inv.setItem(22, item(Material.ARROW, ChatColor.RED + "Powrot", Arrays.asList(ChatColor.GRAY + "Kliknij, aby wrocic")));
+        p.openInventory(inv);
+    }
+
+    private ItemStack categoryToggleItem(Player p, List<DropDef> defs, String name) {
+        boolean enabled = !categoryAllDisabled(p, defs);
+        List<String> lore = new ArrayList<String>();
+        lore.add(ChatColor.GRAY + "Przelacza wszystkie itemy w tej kategorii.");
+        lore.add(ChatColor.GRAY + "Klikniecie ustawia kazdy drop osobno.");
+        lore.add("");
+        lore.add(enabled ? ChatColor.GREEN + "WLACZONY" : ChatColor.RED + "WYLACZONY");
+        lore.add(ChatColor.GRAY + "Kliknij, aby " + (enabled ? "wylaczyc wszystkie" : "wlaczyc wszystkie"));
+        return item(Material.LEVER, (enabled ? ChatColor.GREEN : ChatColor.RED) + name, lore);
+    }
+
+    private ItemStack toggleItem(Player p, DropDef def) {
+        boolean enabled = enabled(p, def.key);
+        List<String> lore = new ArrayList<String>();
+        lore.add(ChatColor.GRAY + "Szansa: " + ChatColor.WHITE + formatChance(def.chance));
+        lore.add(ChatColor.GRAY + "Fortuna: " + (def.fortune ? ChatColor.GREEN + "TAK" : ChatColor.RED + "NIE"));
+        lore.add("");
+        lore.add(enabled ? ChatColor.GREEN + "✓ WLACZONY" : ChatColor.RED + "X WYLACZONY");
+        lore.add(ChatColor.GRAY + "Kliknij, aby " + (enabled ? "wylaczyc" : "wlaczyc") + " drop");
+        return item(def.material, def.data, (enabled ? ChatColor.GREEN : ChatColor.RED) + def.label, lore);
+    }
+
+    private String formatChance(double chance) {
+        double v = chance * 100.0D;
+        if (v == Math.floor(v)) return ((int) v) + "%";
+        return String.format(Locale.US, "%.1f%%", v);
+    }
+
+    @EventHandler
+    public void click(InventoryClickEvent e) {
+        if (!(e.getWhoClicked() instanceof Player)) return;
+        Player p = (Player) e.getWhoClicked();
+        String title = e.getView().getTitle();
+        if (!MAIN_TITLE.equals(title) && !ROCK_TITLE.equals(title) && !TREE_TITLE.equals(title)) return;
+        e.setCancelled(true);
+        if (e.getRawSlot() < 0 || e.getRawSlot() >= e.getInventory().getSize()) return;
+
+        if (MAIN_TITLE.equals(title)) {
+            if (e.getRawSlot() == 11) openRock(p);
+            else if (e.getRawSlot() == 15) openTree(p);
+            return;
+        }
+
+        if (ROCK_TITLE.equals(title)) {
+            if (e.getRawSlot() == 31) {
+                openMain(p);
+                return;
+            }
+            if (e.getRawSlot() == 27) {
+                toggleCategory(p, rockDrops);
+                openRock(p);
+                return;
+            }
+            for (int i = 0; i < ROCK_SLOTS.length && i < rockDrops.size(); i++) {
+                if (e.getRawSlot() == ROCK_SLOTS[i]) {
+                    toggle(p, rockDrops.get(i).key);
+                    openRock(p);
+                    return;
+                }
+            }
+            return;
+        }
+
+        if (TREE_TITLE.equals(title)) {
+            if (e.getRawSlot() == 22) {
+                openMain(p);
+                return;
+            }
+            if (e.getRawSlot() == 18) {
+                toggleCategory(p, treeDrops);
+                openTree(p);
+            } else if (e.getRawSlot() == 11) {
+                toggle(p, "OAK_LOG");
+                openTree(p);
+            } else if (e.getRawSlot() == 13) {
+                toggle(p, "APPLE");
+                openTree(p);
+            } else if (e.getRawSlot() == 15) {
+                toggle(p, "OAK_SAPLING");
+                openTree(p);
+            }
+        }
+    }
+
+    private void toggle(Player p, String key) {
+        Set<String> set = disabledSet(p);
+        if (!set.add(key)) set.remove(key);
+        save();
+    }
+
+    private void toggleCategory(Player p, List<DropDef> defs) {
+        Set<String> set = disabledSet(p);
+        boolean disable = !categoryAllDisabled(p, defs);
+        for (DropDef def : defs) {
+            if (disable) set.add(def.key);
+            else set.remove(def.key);
+        }
+        set.remove("ALL");
+        save();
+    }
+
+    private boolean categoryAllDisabled(Player p, List<DropDef> defs) {
+        Set<String> set = disabledSet(p);
+        for (DropDef def : defs) if (!set.contains(def.key)) return false;
+        return true;
+    }
+
+    /**
+     * Nadaje drop i zwraca krotki tekst do dolaczenia do wspolnego HUD-u
+     * resource node. Dzieki temu komunikat "Trafiles..." nie nadpisuje HP
+     * skalki/drzewa osobnym actionbarem tick pozniej.
+     */
+    public String handleRockDrop(Player p) {
+        List<String> hits = new ArrayList<String>();
+
+        for (DropDef def : rockDrops) {
+            if (random.nextDouble() >= def.chance) continue;
+            int amount = def.fortune ? fortuneAmount(p) : 1;
+            boolean on = enabled(p, def.key);
+            if (on) give(p, new ItemStack(def.material, amount));
+            if (def.actionbar) hits.add(hitText(def.label, amount, !on));
+        }
+
+        return joinHits(hits);
+    }
+
+    public String handleTreeDrop(Player p) {
+        List<String> hits = new ArrayList<String>();
+
+        for (DropDef def : treeDrops) {
+            if (random.nextDouble() >= def.chance) continue;
+            int amount = def.fortune ? fortuneAmount(p) : 1;
+            boolean on = enabled(p, def.key);
+            if (on) give(p, new ItemStack(def.material, amount));
+            if (def.actionbar) hits.add(hitText(def.label, amount, !on));
+        }
+
+        return joinHits(hits);
+    }
+
+    private String hitText(String label, int amount, boolean off) {
+        return ChatColor.GOLD + "Trafiles "
+                + ChatColor.WHITE + label
+                + ChatColor.YELLOW + " " + amount + " szt."
+                + (off ? ChatColor.RED + " (WYLACZONE)" : "");
+    }
+
+    private String joinHits(List<String> hits) {
+        if (hits.isEmpty()) return null;
+        StringBuilder out = new StringBuilder();
+        for (String hit : hits) {
+            if (out.length() > 0) out.append(ChatColor.DARK_GRAY).append(", " );
+            out.append(hit);
+        }
+        return out.toString();
+    }
+
+    private int fortuneAmount(Player p) {
+        ItemStack hand = p.getInventory().getItemInMainHand();
+        if (hand == null || hand.getType() == Material.AIR) return 1;
+        int level = hand.getEnchantmentLevel(Enchantment.FORTUNE);
+        if (level <= 0) return 1;
+        return 1 + random.nextInt(level + 1);
+    }
+
+    private void give(Player p, ItemStack item) {
+        Map<Integer, ItemStack> left = p.getInventory().addItem(item);
+        for (ItemStack it : left.values()) p.getWorld().dropItemNaturally(p.getLocation(), it);
+    }
+
+    private boolean enabled(Player p, String key) {
+        Set<String> set = disabledSet(p);
+        return !set.contains(key);
+    }
+
+    private Set<String> disabledSet(Player p) {
+        Set<String> set = disabled.get(p.getUniqueId());
+        if (set == null) {
+            set = new HashSet<String>();
+            disabled.put(p.getUniqueId(), set);
+        }
+        return set;
+    }
+
+    private ItemStack item(Material mat, String name, List<String> lore) {
+        return item(mat, (short) 0, name, lore);
+    }
+
+    private ItemStack item(Material mat, short data, String name, List<String> lore) {
+        ItemStack it = new ItemStack(mat);
+        ItemMeta meta = it.getItemMeta();
+        meta.setDisplayName(name);
+        meta.setLore(lore);
+        it.setItemMeta(meta);
+        return it;
+    }
+
+    private void fill(Inventory inv) {
+        ItemStack glass = item(Material.BLACK_STAINED_GLASS_PANE, (short) 15, " ", Collections.<String>emptyList());
+        for (int i = 0; i < inv.getSize(); i++) inv.setItem(i, glass);
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!(sender instanceof Player)) {
+            sender.sendMessage("Ta komenda jest tylko dla graczy.");
+            return true;
+        }
+        Player p = (Player) sender;
+        if (command.getName().equalsIgnoreCase("drop")) {
+            openMain(p);
+            return true;
+        }
+        if (command.getName().equalsIgnoreCase("pomoc")) {
+            p.sendMessage(ChatColor.DARK_GRAY + "---------------- " + ChatColor.GOLD + "POMOC" + ChatColor.DARK_GRAY + " ----------------");
+            p.sendMessage(ChatColor.YELLOW + "/drop " + ChatColor.GRAY + "- ustawienia wlasnego dropu");
+            p.sendMessage(ChatColor.YELLOW + "/schematy " + ChatColor.GRAY + "- odblokowane i brakujace schematy");
+            p.sendMessage(ChatColor.YELLOW + "/kit " + ChatColor.GRAY + "- zestawy (aliasy: /kits, /zestawy)");
+            p.sendMessage(ChatColor.YELLOW + "/pomoc " + ChatColor.GRAY + "- lista dostepnych komend");
+            p.sendMessage(ChatColor.DARK_GRAY + "---------------------------------------");
+            return true;
+        }
+        return false;
+    }
+
+    private File file() {
+        return new File(plugin.getDataFolder(), "player-drops.yml");
+    }
+
+    public void save() {
+        YamlConfiguration y = new YamlConfiguration();
+        for (Map.Entry<UUID, Set<String>> en : disabled.entrySet()) {
+            y.set("players." + en.getKey().toString() + ".disabled", new ArrayList<String>(en.getValue()));
+        }
+        try {
+            plugin.getDataFolder().mkdirs();
+            y.save(file());
+        } catch (IOException ex) {
+            plugin.getLogger().warning("Nie mozna zapisac player-drops.yml: " + ex.getMessage());
+        }
+    }
+
+    private void load() {
+        if (!file().exists()) return;
+        YamlConfiguration y = YamlConfiguration.loadConfiguration(file());
+        ConfigurationSection sec = y.getConfigurationSection("players");
+        if (sec == null) return;
+        for (String id : sec.getKeys(false)) {
+            try {
+                UUID uuid = UUID.fromString(id);
+                disabled.put(uuid, new HashSet<String>(y.getStringList("players." + id + ".disabled")));
+            } catch (IllegalArgumentException ignored) {}
+        }
+    }
+}
