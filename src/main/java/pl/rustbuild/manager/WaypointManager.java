@@ -23,23 +23,37 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Rustowe waypointy bez resource-packa/moda.
+ * Rustowe waypointy bez klientowego moda.
  *
- * Encja TextDisplay pozostaje technicznie blisko gracza, zeby klient zawsze ja
- * trackowal, ale jej transformacja przesuwa sam render dokladnie na wspolrzedne
- * celu. Dzieki temu waypoint wizualnie stoi w miejscu Szafy / Safe Zone zamiast
- * jechac razem z graczem.
+ * Waypoint jest prawdziwym TextDisplayem stojacym DOKLADNIE w miejscu celu.
+ * Nie jedzie z graczem i nie korzysta z offsetu od kamery.
+ *
+ * Dla dalekich celow:
+ * - target chunk jest trzymany przez plugin ticket,
+ * - TextDisplay ma bardzo duzy view range,
+ * - culling box jest wylaczony,
+ * - skala rosnie wraz z dystansem, zeby napis nie znikal wizualnie.
+ *
+ * Kazdy gracz ma wlasne encje markerow, ukryte przed pozostalymi.
  */
 public final class WaypointManager {
 
-    private static final float MIN_SCALE = 0.85F;
-    private static final float MAX_SCALE = 140.0F;
-    private static final double SCALE_DISTANCE = 16.0D;
+    private static final float VIEW_RANGE = 10000.0F;
+    private static final float MIN_SCALE = 1.05F;
+    private static final float MAX_SCALE = 512.0F;
+    private static final double SCALE_DISTANCE = 30.0D;
 
     private final RustBuildPlugin plugin;
+
     private final Map<UUID, Location> cupboardTargets = new HashMap<UUID, Location>();
     private final Map<UUID, TextDisplay> safeDisplays = new HashMap<UUID, TextDisplay>();
     private final Map<UUID, TextDisplay> cupboardDisplays = new HashMap<UUID, TextDisplay>();
+
+    /**
+     * Bukkit ma tylko jeden plugin ticket na chunk dla danego pluginu.
+     * Trzymamy ref-count, zeby jeden gracz nie zdjal ticketa potrzebnego innemu.
+     */
+    private final Map<String, Integer> chunkTicketRefs = new HashMap<String, Integer>();
 
     private BukkitTask task;
 
@@ -49,19 +63,23 @@ public final class WaypointManager {
 
     public void start() {
         if (task != null) return;
-        task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 5L);
+        task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 10L);
     }
 
     public void setCupboardWaypoint(Player player, Location target) {
         if (player == null || target == null || target.getWorld() == null) return;
 
-        Location centered = target.getBlock().getLocation().add(0.5D, 2.35D, 0.5D);
+        Location centered = target.getBlock().getLocation().add(0.5D, 2.6D, 0.5D);
         cupboardTargets.put(player.getUniqueId(), centered);
+
+        // Zmiana celu = stary marker musi zniknac z prawdziwej pozycji starej Szafy.
+        removeDisplay(cupboardDisplays.remove(player.getUniqueId()));
         updateCupboard(player);
     }
 
     public void clearCupboardWaypoint(Player player) {
         if (player == null) return;
+
         UUID id = player.getUniqueId();
         cupboardTargets.remove(id);
         removeDisplay(cupboardDisplays.remove(id));
@@ -93,13 +111,20 @@ public final class WaypointManager {
         int centerX = plugin.getConfig().getInt("safe-zone.center-x", 0);
         int centerZ = plugin.getConfig().getInt("safe-zone.center-z", 0);
 
-        double targetX = centerX + 0.5D;
-        double targetZ = centerZ + 0.5D;
-        // Marker stoi realnie nad srodkiem Outpostu, a nie na wysokosci gracza.
+        // getHighestBlockYAt laduje target chunk; marker ma stac nad Outpostem.
         double targetY = targetWorld.getHighestBlockYAt(centerX, centerZ) + 5.0D;
+        Location target = new Location(
+                targetWorld,
+                centerX + 0.5D,
+                targetY,
+                centerZ + 0.5D
+        );
 
-        Location target = new Location(targetWorld, targetX, targetY, targetZ);
-        int distance = horizontalDistance(player.getLocation(), targetX, targetZ);
+        int distance = horizontalDistance(
+                player.getLocation(),
+                target.getX(),
+                target.getZ()
+        );
 
         Component text = Component.text("◆ SAFE ZONE", NamedTextColor.GREEN)
                 .decorate(TextDecoration.BOLD)
@@ -107,11 +132,19 @@ public final class WaypointManager {
                 .append(Component.text(distance + " blokow", NamedTextColor.WHITE)
                         .decoration(TextDecoration.BOLD, false));
 
-        TextDisplay display = ensureDisplay(player, safeDisplays);
+        TextDisplay display = ensureAtTarget(
+                player,
+                safeDisplays,
+                target
+        );
+
         if (display == null) return;
 
         display.text(text);
-        anchorVisualAt(player, display, target);
+        updateScale(display, player.getLocation().distance(target));
+
+        // Idempotentne. Pomaga po zmianach trackingu/chunkow po stronie klienta.
+        player.showEntity(plugin, display);
     }
 
     private void updateCupboard(Player player) {
@@ -123,13 +156,14 @@ public final class WaypointManager {
             return;
         }
 
-        // Sprawdzamy blok Szafy ponizej hologramu (target jest +2.35 Y).
-        Location cupboardBlock = target.clone().subtract(0.0D, 2.35D, 0.0D);
+        Location cupboardBlock = target.clone().subtract(0.0D, 2.6D, 0.0D);
 
         if (!plugin.cupboards().isCupboard(cupboardBlock.getBlock())
                 || !plugin.cupboards().isAuthorizedAtCupboard(player, cupboardBlock)) {
+
             cupboardTargets.remove(id);
             removeDisplay(cupboardDisplays.remove(id));
+
             player.sendMessage(org.bukkit.ChatColor.RED
                     + "Waypoint Szafy usuniety - Szafa nie istnieje albo straciles autoryzacje.");
             return;
@@ -140,7 +174,11 @@ public final class WaypointManager {
             return;
         }
 
-        int distance = horizontalDistance(player.getLocation(), target.getX(), target.getZ());
+        int distance = horizontalDistance(
+                player.getLocation(),
+                target.getX(),
+                target.getZ()
+        );
 
         Component text = Component.text("◆ SZAFA", NamedTextColor.GOLD)
                 .decorate(TextDecoration.BOLD)
@@ -148,95 +186,69 @@ public final class WaypointManager {
                 .append(Component.text(distance + " blokow", NamedTextColor.WHITE)
                         .decoration(TextDecoration.BOLD, false));
 
-        TextDisplay display = ensureDisplay(player, cupboardDisplays);
+        TextDisplay display = ensureAtTarget(
+                player,
+                cupboardDisplays,
+                target
+        );
+
         if (display == null) return;
 
         display.text(text);
-        anchorVisualAt(player, display, target);
+        updateScale(display, player.getLocation().distance(target));
+        player.showEntity(plugin, display);
     }
 
     /**
-     * Sama encja siedzi przy graczu (wiec jest zawsze trackowana), ale render
-     * przesuwamy transformacja na prawdziwe wspolrzedne celu.
-     *
-     * Skala rosnie z odlegloscia, zeby napis nie robil sie mikroskopijny przy
-     * dalekim waypointcie. Wizualny punkt nadal pozostaje caly czas w tym samym
-     * miejscu swiata.
+     * Tworzy marker bezposrednio na koordynatach celu.
+     * Jesli juz istnieje na tym samym celu, nie teleportujemy go w ogole.
      */
-    private void anchorVisualAt(Player player, TextDisplay display, Location target) {
-        Location base = player.getEyeLocation();
-
-        // Encja bazowa jedzie z graczem tylko technicznie. Jej render nie jedzie,
-        // bo ponizszy translation kompensuje caly ruch do stalego targetu.
-        display.teleport(base);
-
-        double dx = target.getX() - base.getX();
-        double dy = target.getY() - base.getY();
-        double dz = target.getZ() - base.getZ();
-        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-
-        float scale = (float) Math.max(
-                MIN_SCALE,
-                Math.min(MAX_SCALE, distance / SCALE_DISTANCE)
-        );
-
-        /*
-         * Billboard zostawiamy FIXED, bo billboard CENTER obrocilby rowniez
-         * ogromny offset translacji i waypoint zaczalby plywac przy obracaniu kamery.
-         * Zamiast tego obracamy tylko sama geometrie tekstu w Transformation:
-         * translacja zostaje w osiach swiata, a napis nadal patrzy na gracza.
-         */
-        Location facing = target.clone();
-        facing.setDirection(player.getEyeLocation().toVector().subtract(target.toVector()));
-        float yaw = facing.getYaw();
-
-        Quaternionf facePlayer = new Quaternionf()
-                .rotateY((float) Math.toRadians(-yaw));
-
-        display.setTransformation(new Transformation(
-                new Vector3f((float) dx, (float) dy, (float) dz),
-                facePlayer,
-                new Vector3f(scale, scale, scale),
-                new Quaternionf()
-        ));
-    }
-
-    private TextDisplay ensureDisplay(
+    private TextDisplay ensureAtTarget(
             Player player,
-            Map<UUID, TextDisplay> map) {
+            Map<UUID, TextDisplay> map,
+            Location target) {
 
         UUID id = player.getUniqueId();
         TextDisplay current = map.get(id);
 
         if (current != null
                 && current.isValid()
-                && current.getWorld() == player.getWorld()) {
+                && current.getWorld() == target.getWorld()
+                && current.getLocation().distanceSquared(target) < 0.01D) {
             return current;
         }
 
         removeDisplay(current);
 
-        TextDisplay created = player.getWorld().spawn(
-                player.getEyeLocation(),
+        acquireChunkTicket(target);
+
+        TextDisplay created = target.getWorld().spawn(
+                target,
                 TextDisplay.class,
                 display -> {
                     display.setPersistent(false);
                     display.setInvulnerable(true);
                     display.setVisibleByDefault(false);
-                    display.setBillboard(Display.Billboard.FIXED);
+
+                    // Normalny hologram stojacy w miejscu celu i zawsze zwrocony do gracza.
+                    display.setBillboard(Display.Billboard.CENTER);
+
                     display.setBrightness(new Display.Brightness(15, 15));
                     display.setSeeThrough(true);
                     display.setShadowed(true);
                     display.setDefaultBackground(false);
                     display.setAlignment(TextDisplay.TextAlignment.CENTER);
 
-                    // Base entity jest zawsze przy graczu, wiec ten range jest
-                    // tylko zapasem i nie zalezy od dystansu do faktycznego celu.
-                    display.setViewRange(16.0F);
+                    // Bardzo duzy client-side render range.
+                    display.setViewRange(VIEW_RANGE);
+
+                    // 0/0 wylacza zwykle ograniczenie culling-boxa Display entity.
                     display.setDisplayWidth(0.0F);
                     display.setDisplayHeight(0.0F);
+
                     display.setTeleportDuration(0);
                     display.setInterpolationDuration(0);
+                    display.setInterpolationDelay(0);
                 }
         );
 
@@ -245,11 +257,72 @@ public final class WaypointManager {
         return created;
     }
 
-    private int horizontalDistance(Location from, double targetX, double targetZ) {
-        return (int) Math.round(Math.hypot(targetX - from.getX(), targetZ - from.getZ()));
+    private void updateScale(TextDisplay display, double distance) {
+        float scale = (float) Math.max(
+                MIN_SCALE,
+                Math.min(MAX_SCALE, distance / SCALE_DISTANCE)
+        );
+
+        display.setTransformation(new Transformation(
+                new Vector3f(0.0F, 0.0F, 0.0F),
+                new Quaternionf(),
+                new Vector3f(scale, scale, scale),
+                new Quaternionf()
+        ));
     }
 
-    private void cleanupOffline(Map<UUID, TextDisplay> displays, Set<UUID> online) {
+    private int horizontalDistance(Location from, double targetX, double targetZ) {
+        return (int) Math.round(
+                Math.hypot(
+                        targetX - from.getX(),
+                        targetZ - from.getZ()
+                )
+        );
+    }
+
+    private void acquireChunkTicket(Location location) {
+        if (location == null || location.getWorld() == null) return;
+
+        World world = location.getWorld();
+        int chunkX = location.getBlockX() >> 4;
+        int chunkZ = location.getBlockZ() >> 4;
+        String key = chunkKey(world, chunkX, chunkZ);
+
+        int refs = chunkTicketRefs.getOrDefault(key, 0);
+        if (refs == 0) {
+            world.addPluginChunkTicket(chunkX, chunkZ, plugin);
+        }
+
+        chunkTicketRefs.put(key, refs + 1);
+    }
+
+    private void releaseChunkTicket(Location location) {
+        if (location == null || location.getWorld() == null) return;
+
+        World world = location.getWorld();
+        int chunkX = location.getBlockX() >> 4;
+        int chunkZ = location.getBlockZ() >> 4;
+        String key = chunkKey(world, chunkX, chunkZ);
+
+        Integer refs = chunkTicketRefs.get(key);
+        if (refs == null) return;
+
+        if (refs <= 1) {
+            chunkTicketRefs.remove(key);
+            world.removePluginChunkTicket(chunkX, chunkZ, plugin);
+        } else {
+            chunkTicketRefs.put(key, refs - 1);
+        }
+    }
+
+    private String chunkKey(World world, int chunkX, int chunkZ) {
+        return world.getUID() + ":" + chunkX + ":" + chunkZ;
+    }
+
+    private void cleanupOffline(
+            Map<UUID, TextDisplay> displays,
+            Set<UUID> online) {
+
         Iterator<Map.Entry<UUID, TextDisplay>> iterator = displays.entrySet().iterator();
 
         while (iterator.hasNext()) {
@@ -262,9 +335,15 @@ public final class WaypointManager {
     }
 
     private void removeDisplay(TextDisplay display) {
-        if (display != null && display.isValid()) {
+        if (display == null) return;
+
+        Location location = display.getLocation();
+
+        if (display.isValid()) {
             display.remove();
         }
+
+        releaseChunkTicket(location);
     }
 
     public void close() {
@@ -279,5 +358,11 @@ public final class WaypointManager {
         safeDisplays.clear();
         cupboardDisplays.clear();
         cupboardTargets.clear();
+
+        // Zabezpieczenie na wypadek przerwania/usuniecia encji przez inny plugin.
+        for (World world : Bukkit.getWorlds()) {
+            world.removePluginChunkTickets(plugin);
+        }
+        chunkTicketRefs.clear();
     }
 }
