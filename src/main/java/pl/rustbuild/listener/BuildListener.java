@@ -575,20 +575,13 @@ public final class BuildListener implements Listener {
                                     / structure.maxHp
                     );
 
-            // Efekt rozbierania konstrukcji mlotkiem.
+            // Mocny, "lamany" efekt rozbierania konstrukcji mlotkiem.
+            // Jeden spójny dzwiek zamiast warstwowego item-break + tier-break.
             p.getWorld().playSound(
                     p.getLocation(),
-                    org.bukkit.Sound.ENTITY_ITEM_BREAK,
-                    1.0F,
-                    0.75F
-            );
-            p.getWorld().playSound(
-                    p.getLocation(),
-                    structure.tier == Tier.WOOD
-                            ? org.bukkit.Sound.BLOCK_WOOD_BREAK
-                            : org.bukkit.Sound.BLOCK_STONE_BREAK,
-                    0.9F,
-                    0.8F
+                    org.bukkit.Sound.ENTITY_ZOMBIE_BREAK_WOODEN_DOOR,
+                    0.85F,
+                    0.9F
             );
 
             plugin.manager()
