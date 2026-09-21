@@ -43,6 +43,7 @@ public final class RustBuildPlugin extends JavaPlugin {
     private RockManager rocks;
     private RaidCharges raidCharges;
     private ToolCupboardManager cupboards;
+    private WaypointManager waypoints;
     private SafeZoneManager safeZone;
     private SpawnManager spawns;
     private CraftingManager crafting;
@@ -84,6 +85,11 @@ public final class RustBuildPlugin extends JavaPlugin {
         cupboards.load();
         cupboards.startTerritoryHud();
         getServer().getPluginManager().registerEvents(cupboards, this);
+
+        // Lekki, per-player system waypointow. SAFE ZONE jest widoczny zawsze,
+        // a waypoint Szafy gracz ustawia klikajac ja w /szafy.
+        waypoints = new WaypointManager(this);
+        waypoints.start();
 
         blueprints = new BlueprintManager(this);
         getServer().getPluginManager().registerEvents(blueprints, this);
@@ -180,6 +186,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         if (kits != null) kits.save();
         if (runtimeCommands != null) runtimeCommands.close();
         if (commandTabBlocker != null) commandTabBlocker.removeOnlinePlayers();
+        if (waypoints != null) waypoints.close();
         if (safeZone != null) safeZone.close();
         for (Player p : Bukkit.getOnlinePlayers()) {
             PlayerState st = states.get(p.getUniqueId());
@@ -206,6 +213,10 @@ public final class RustBuildPlugin extends JavaPlugin {
 
     public ToolCupboardManager cupboards() {
         return cupboards;
+    }
+
+    public WaypointManager waypoints() {
+        return waypoints;
     }
 
     public SafeZoneManager safeZone() {

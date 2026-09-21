@@ -43,6 +43,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     private final RustBuildPlugin plugin;
     private static NamespacedKey cupboardKey;
     private final NamespacedKey authorizedPlayerKey;
+    private final NamespacedKey waypointCupboardKey;
     private final Map<String, UUID> cupboards = new HashMap<String, UUID>();
     private final Map<String, Set<UUID>> authorized = new HashMap<String, Set<UUID>>();
 
@@ -55,6 +56,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         this.plugin = plugin;
         cupboardKey = new NamespacedKey(plugin, "tool_cupboard");
         authorizedPlayerKey = new NamespacedKey(plugin, "cupboard_authorized_player");
+        waypointCupboardKey = new NamespacedKey(plugin, "cupboard_waypoint");
     }
 
     public static ItemStack createItem() {
@@ -95,6 +97,15 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
 
     public boolean isCupboard(Block block) { return cupboards.containsKey(key(block)); }
     public UUID owner(Block block) { return cupboards.get(key(block)); }
+
+    /** Czy gracz nadal ma autoryzacje dokladnie w tej Szafie. */
+    public boolean isAuthorizedAtCupboard(Player player, Location location) {
+        if (player == null || location == null || location.getWorld() == null) return false;
+        String k = key(location.getBlock());
+        if (!validCupboard(k)) return false;
+        Set<UUID> set = authorized.get(k);
+        return set != null && set.contains(player.getUniqueId());
+    }
 
     /** Maksymalny dystans fizycznej obslugi Szafy (PPM / niszczenie). */
     public boolean canInteract(Player player, Block block) {
@@ -387,6 +398,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
                 int distance = (int) Math.round(Math.sqrt(location.distanceSquared(player.getLocation())));
                 lore.add(ChatColor.GRAY + "Odleglosc: " + ChatColor.WHITE + distance + " blokow");
             }
+            lore.add(ChatColor.AQUA + "Kliknij, aby ustawic waypoint");
             if (isRaidActive(location)) {
                 int seconds = Math.max(1, (int) Math.ceil(raidRemainingMillis(location) / 1000.0D));
                 int minutes = seconds / 60;
@@ -399,6 +411,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
                 lore.add(ChatColor.GRAY + "Raid: " + ChatColor.GREEN + "Brak");
             }
             meta.setLore(lore);
+            meta.getPersistentDataContainer().set(waypointCupboardKey, PersistentDataType.STRING, k);
             item.setItemMeta(meta);
             inv.setItem(contentSlots[shown], item);
             shown++;
@@ -457,6 +470,33 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         Inventory top = e.getView().getTopInventory();
         if (top.getHolder() instanceof AuthorizedCupboardsHolder) {
             e.setCancelled(true);
+
+            int raw = e.getRawSlot();
+            if (raw < 0 || raw >= top.getSize()) return;
+
+            ItemStack clicked = e.getCurrentItem();
+            if (clicked == null || !clicked.hasItemMeta()) return;
+
+            String k = clicked.getItemMeta().getPersistentDataContainer()
+                    .get(waypointCupboardKey, PersistentDataType.STRING);
+            if (k == null || !validCupboard(k)) return;
+
+            Player p = (Player) e.getWhoClicked();
+            Set<UUID> set = authorized.get(k);
+            if (set == null || !set.contains(p.getUniqueId())) {
+                p.sendMessage(ChatColor.RED + "Nie masz juz autoryzacji w tej Szafie.");
+                openAuthorizedCupboards(p);
+                return;
+            }
+
+            Location target = parse(k);
+            if (target == null) return;
+
+            plugin.waypoints().setCupboardWaypoint(p, target);
+            p.closeInventory();
+            p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.8F, 1.35F);
+            p.sendMessage(ChatColor.GOLD + "Waypoint Szafy ustawiony. "
+                    + ChatColor.GRAY + "Podazaj za zoltym znacznikiem.");
             return;
         }
         if (!(top.getHolder() instanceof CupboardMenuHolder holder)) return;
