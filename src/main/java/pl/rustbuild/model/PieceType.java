@@ -434,12 +434,12 @@ public enum PieceType {
     /**
      * Schodek wspornika Podpory.
      *
-     * Lewa i prawa strona sa lustrzane i zawsze patrza DO SRODKA otworu:
-     * - wall rot 0/2 biegnie po X: lewy EAST, prawy WEST,
-     * - wall rot 1/3 biegnie po Z: lewy SOUTH, prawy NORTH.
+     * Lewa i prawa strona sa lustrzane, ale schody sa odwrocone wzgledem
+     * poprzedniej wersji - dokladnie jak na aktualnym screenie referencyjnym:
+     * - wall rot 0/2 biegnie po X: lewy WEST, prawy EAST,
+     * - wall rot 1/3 biegnie po Z: lewy NORTH, prawy SOUTH.
      *
-     * Gorny schodek jest upside-down, dolny normalny. Daje to dokladnie
-     * taki nawias/wspornik jak na referencyjnym screenie.
+     * Gorny schodek jest upside-down, dolny normalny.
      */
     private static BlockSpec supportStair(
             Tier t,
@@ -454,9 +454,9 @@ public enum PieceType {
 
         byte facing;
         if ((wallRot & 1) == 0) {
-            facing = (byte) (left ? 0 : 1); // EAST / WEST
+            facing = (byte) (left ? 1 : 0); // WEST / EAST
         } else {
-            facing = (byte) (left ? 2 : 3); // SOUTH / NORTH
+            facing = (byte) (left ? 3 : 2); // NORTH / SOUTH
         }
 
         if (topHalf) {
