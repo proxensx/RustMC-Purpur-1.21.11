@@ -908,7 +908,7 @@ public final class Placer {
              * Dach/strop mozna tez snapnac bezposrednio z pelnej sciany.
              */
             if (t == PieceType.ROOF
-                    && s.type.isFullWall()) {
+                    && s.type.isRoofSupport()) {
 
                 candidates.add(
                         new Placement(
@@ -1663,14 +1663,14 @@ public final class Placer {
              * kolejne stropy bez zadnej sciany pod nimi. To robilo latajace
              * sufity i rozwalalo logike pietrow.
              */
-            if (!bm.hasFullWall(
+            if (!bm.hasRoofSupport(
                     wn,
                     pl.x,
                     slabY,
                     pl.z)) {
 
                 pl.fail(
-                        "Dach wymaga pelnej sciany pod spodem."
+                        "Dach wymaga sciany lub podpory pod spodem."
                 );
 
                 return;

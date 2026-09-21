@@ -77,6 +77,10 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     private static final long RAID_MILLIS = 60_000L;
     private final Map<String, Long> raidUntil = new HashMap<String, Long>();
     private final Map<UUID, BossBar> territoryBars = new HashMap<UUID, BossBar>();
+
+    /** Ostatnia Szafa, na ktorej terenie stal gracz - do jednorazowego title przy wejsciu. */
+    private final Map<UUID, String> lastTerritory = new HashMap<UUID, String>();
+
     private BukkitTask territoryHudTask;
     private BukkitTask decayTask;
 
@@ -369,17 +373,33 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         for (Player player : Bukkit.getOnlinePlayers()) {
             // Safe Zone ma wlasny bossbar i zawsze ma pierwszenstwo nad HUD-em TC.
             if (plugin.safeZone() != null && plugin.safeZone().isInside(player.getLocation())) {
+                lastTerritory.remove(player.getUniqueId());
                 hideTerritoryBar(player);
                 continue;
             }
 
             String k = territoryKeyAt(player.getLocation());
             if (k == null) {
+                lastTerritory.remove(player.getUniqueId());
                 hideTerritoryBar(player);
                 continue;
             }
 
             boolean friendly = isAuthorizedForKey(player, k);
+
+            String previousTerritory = lastTerritory.put(player.getUniqueId(), k);
+            if (!friendly && !k.equals(previousTerritory)) {
+                long hostileUpkeep = upkeepRemainingMillis(k);
+                player.sendTitle(
+                        ChatColor.RED + "Wkroczyles na wrogi teren",
+                        ChatColor.GOLD + "Wygasa za: "
+                                + ChatColor.YELLOW
+                                + (hostileUpkeep > 0L ? formatUpkeep(hostileUpkeep) : "TERAZ"),
+                        10,
+                        50,
+                        10
+                );
+            }
             long remaining = 0L;
             Long until = raidUntil.get(k);
             if (until != null) {
@@ -399,10 +419,10 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
                  * bossbara nie da sie zrobic prawdziwej linijki pod spodem,
                  * wiec czas upkeep pokazujemy w tym samym pasku.
                  */
-                title = ChatColor.GREEN + "Znajdujesz sie na przyjaznym terenie"
+                title = ChatColor.GOLD + "Znajdujesz sie na przyjaznym terenie"
                         + ChatColor.DARK_GRAY + " | "
-                        + ChatColor.AQUA + "Wygasa za: "
-                        + upkeepColor(upkeepLeft)
+                        + ChatColor.YELLOW + "Wygasa za: "
+                        + ChatColor.GOLD
                         + (upkeepLeft > 0L ? formatUpkeep(upkeepLeft) : "TERAZ");
             } else {
                 title = ChatColor.RED + "Znajdujesz sie na terenie szafy: "
@@ -418,13 +438,13 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
 
             BossBar bar = territoryBars.get(player.getUniqueId());
             if (bar == null) {
-                bar = Bukkit.createBossBar(title, friendly ? BarColor.GREEN : BarColor.RED, BarStyle.SOLID);
+                bar = Bukkit.createBossBar(title, friendly ? BarColor.YELLOW : BarColor.RED, BarStyle.SOLID);
                 bar.addPlayer(player);
                 territoryBars.put(player.getUniqueId(), bar);
             }
 
             bar.setTitle(title);
-            bar.setColor(friendly ? BarColor.GREEN : BarColor.RED);
+            bar.setColor(friendly ? BarColor.YELLOW : BarColor.RED);
             bar.setStyle(BarStyle.SOLID);
             bar.setVisible(true);
             if (remaining > 0L) {
@@ -450,6 +470,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     @EventHandler
     public void territoryQuit(PlayerQuitEvent event) {
         hideTerritoryBar(event.getPlayer());
+        lastTerritory.remove(event.getPlayer().getUniqueId());
         pendingRename.remove(event.getPlayer().getUniqueId());
     }
 
@@ -464,6 +485,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         }
         for (BossBar bar : territoryBars.values()) bar.removeAll();
         territoryBars.clear();
+        lastTerritory.clear();
         raidUntil.clear();
     }
 
@@ -621,8 +643,6 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         upkeepMeta.setLore(Arrays.asList(
                 ChatColor.GRAY + "Pozostalo: " + upkeepColor(upkeepLeft) + formatUpkeep(upkeepLeft),
                 ChatColor.GRAY + "1 diament = " + ChatColor.WHITE + "30 min",
-                ChatColor.GRAY + "16 diamentow = " + ChatColor.WHITE + "8 godzin",
-                ChatColor.GRAY + "Maksimum: " + ChatColor.WHITE + "40 godzin",
                 "",
                 upkeepLeft >= MAX_UPKEEP_MILLIS - 60_000L
                         ? ChatColor.GREEN + "Szafa nie wymaga odnowienia"
@@ -907,12 +927,24 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
 
     private String formatDuration(long millis) {
         long totalMinutes = Math.max(1L, (millis + 59_999L) / 60_000L);
-        long hours = totalMinutes / 60L;
+
+        long days = totalMinutes / (24L * 60L);
+        long hours = (totalMinutes / 60L) % 24L;
         long minutes = totalMinutes % 60L;
 
-        if (hours <= 0L) return minutes + " min";
-        if (minutes == 0L) return hours + " h";
-        return hours + " h " + minutes + " min";
+        StringBuilder out = new StringBuilder();
+
+        if (days > 0L) out.append(days).append(" d");
+        if (hours > 0L) {
+            if (out.length() > 0) out.append(" ");
+            out.append(hours).append(" h");
+        }
+        if (minutes > 0L || out.length() == 0) {
+            if (out.length() > 0) out.append(" ");
+            out.append(minutes).append(" min");
+        }
+
+        return out.toString();
     }
 
     @EventHandler(priority=EventPriority.HIGHEST)

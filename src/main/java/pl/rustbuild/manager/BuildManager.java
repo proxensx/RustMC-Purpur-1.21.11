@@ -293,6 +293,32 @@ public final class BuildManager {
         return false;
     }
 
+    /** To samo co hasFullWall, ale dopuszcza rowniez specjalna Podpore. */
+    public boolean hasRoofSupport(
+            String world,
+            int x,
+            int y,
+            int z) {
+
+        String[] keys = {
+                "H:" + x + ":" + y + ":" + z,
+                "H:" + x + ":" + y + ":" + (z + PieceType.STEP),
+                "V:" + x + ":" + y + ":" + z,
+                "V:" + (x + PieceType.STEP) + ":" + y + ":" + z,
+                "D0:" + x + ":" + y + ":" + z,
+                "D1:" + x + ":" + y + ":" + z
+        };
+
+        for (String k : keys) {
+            Structure s = edgeOwner(world, k);
+            if (s != null && s.type.isRoofSupport()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public boolean hasSlabNeighbor(
             String world,
             int x,

@@ -22,6 +22,7 @@ public enum PieceType {
     GATEWAY("Przejscie plotkowe", 5, 0.6),
     WINDOW("Sciana z oknem", 5, 0.6),
     TRIPLE_WINDOW("Sciana z potrojnym oknem", 6, 0.7),
+    SUPPORT("Podpora", 4, 0.6),
     ROOF("Dach", 5, 0.8),
     STAIRS("Schody", 5, 0.8),
     FOUNDATION_STAIRS("Schody fundamentowe", 5, 0.7),
@@ -77,7 +78,8 @@ public enum PieceType {
                 || this == DOORWAY
                 || this == GATEWAY
                 || this == WINDOW
-                || this == TRIPLE_WINDOW;
+                || this == TRIPLE_WINDOW
+                || this == SUPPORT;
     }
 
     public boolean isWallLike() {
@@ -92,6 +94,12 @@ public enum PieceType {
                 || this == WINDOW
                 || this == TRIPLE_WINDOW
                 || this == TRI_WALL;
+    }
+
+    /** Element, ktory konstrukcyjnie moze utrzymac dach/strop. */
+    public boolean isRoofSupport() {
+        return isFullWall()
+                || this == SUPPORT;
     }
 
     /*
@@ -699,6 +707,7 @@ public enum PieceType {
             case GATEWAY:
             case WINDOW:
             case TRIPLE_WINDOW:
+            case SUPPORT:
 
                 for (int i = 0;
                      i < SIZE;
@@ -721,7 +730,31 @@ public enum PieceType {
                      * FULL WALL
                      * =========================================
                      */
-                    if (this == WALL) {
+                    if (this == SUPPORT) {
+
+                        /*
+                         * Podpora jak na referencji:
+                         * - dwa pionowe slupy LOG po bokach,
+                         * - pelna belka LOG u gory,
+                         * - dwa wewnetrzne wsporniki z materialu tieru,
+                         * - duzy otwarty przeswit po srodku.
+                         */
+                        if (i == 0 || i == SIZE - 1) {
+                            for (int l = 0; l < HEIGHT; l++) {
+                                out.add(frame(t, wx, y + l, wz));
+                            }
+                        } else {
+                            // Gorna belka laczaca oba slupy.
+                            out.add(frame(t, wx, y + HEIGHT - 1, wz));
+
+                            // Rustowe "ramiona" podpory po obu stronach.
+                            if (i == 1 || i == SIZE - 2) {
+                                out.add(full(t, wx, y + 2, wz));
+                                out.add(slab(t, wx, y + 3, wz));
+                            }
+                        }
+
+                    } else if (this == WALL) {
 
                         for (int l = 0;
                              l < HEIGHT;
