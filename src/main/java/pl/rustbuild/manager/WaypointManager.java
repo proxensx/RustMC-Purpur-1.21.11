@@ -4,67 +4,82 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
-import org.bukkit.Color;
 import org.bukkit.GameRule;
 import org.bukkit.Location;
 import org.bukkit.World;
-import org.bukkit.attribute.Attribute;
-import org.bukkit.attribute.AttributeInstance;
-import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.scheduler.BukkitTask;
 import pl.rustbuild.RustBuildPlugin;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * Waypointy RustMC oparte o natywny Locator Bar Minecraft 1.21.11.
+ * Waypointy RustMC.
  *
- * Zamiast przesuwac TextDisplay razem z graczem tworzymy niewidzialny,
- * nieruchomy transmitter waypointu DOKLADNIE na koordynatach celu.
- * Minecraft sam pokazuje jego kierunek na locator barze nawet z bardzo daleka.
+ * Daleki marker nie jest juz encja stojaca w chunku celu. Zamiast tego wysylamy
+ * konkretnemu graczowi natywny packet ClientboundTrackedWaypointPacket z prawdziwa
+ * pozycja celu. Klient 1.21.11 sam liczy kierunek waypointu niezaleznie od render
+ * distance, wiec marker nie znika przy 200/500/2000 blokach i nie jest widoczny
+ * dla innych graczy.
  *
- * Gdy gracz podejdzie blizej, dodatkowo dostaje zwykly nieruchomy hologram
- * TextDisplay nad prawdziwym celem. Zero transformacji kamery i zero "plywania".
+ * Blisko celu nadal pokazujemy nieruchomy TextDisplay z nazwa i dystansem.
  */
 public final class WaypointManager {
 
-    private static final double WAYPOINT_RANGE = 60_000_000.0D;
-    private static final double HOLOGRAM_RANGE = 192.0D;
+    private static final double HOLOGRAM_RANGE = 140.0D;
     private static final double HOLOGRAM_RANGE_SQ = HOLOGRAM_RANGE * HOLOGRAM_RANGE;
 
-    private static final Color SAFE_COLOR = Color.fromRGB(0x55FF55);
-    private static final Color CUPBOARD_COLOR = Color.fromRGB(0xFFAA00);
+    private static final int SAFE_COLOR = 0x55FF55;
+    private static final int CUPBOARD_COLOR = 0xFFAA00;
+
+    private static final UUID SAFE_WAYPOINT_ID =
+            UUID.nameUUIDFromBytes("rustmc:safe-zone".getBytes(StandardCharsets.UTF_8));
 
     private final RustBuildPlugin plugin;
 
     private final Map<UUID, Location> cupboardTargets = new HashMap<UUID, Location>();
-    private final Map<UUID, ArmorStand> cupboardMarkers = new HashMap<UUID, ArmorStand>();
+
+    private final Set<UUID> safeTracked = new HashSet<UUID>();
+    private final Set<UUID> cupboardTracked = new HashSet<UUID>();
 
     private final Map<UUID, TextDisplay> safeHolograms = new HashMap<UUID, TextDisplay>();
     private final Map<UUID, TextDisplay> cupboardHolograms = new HashMap<UUID, TextDisplay>();
 
-    private final Map<String, Integer> chunkTicketRefs = new HashMap<String, Integer>();
-
-    private ArmorStand safeMarker;
-    private Location safeTarget;
     private BukkitTask task;
+    private int syncTick;
+
+    /*
+     * NMS tylko przez reflection, wiec projekt nadal kompiluje sie na samym paper-api.
+     * Plugin i tak jest targetowany konkretnie pod Purpur/Paper 1.21.11.
+     */
+    private boolean packetReflectionReady;
+    private boolean packetReflectionFailed;
+    private Constructor<?> iconConstructor;
+    private Constructor<?> blockPosConstructor;
+    private Field iconColorField;
+    private Method addWaypointPositionMethod;
+    private Method updateWaypointPositionMethod;
+    private Method removeWaypointMethod;
 
     public WaypointManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
+        initPacketReflection();
     }
 
     public void start() {
         if (task != null) return;
-
-        rebuildSafeTarget();
 
         task = Bukkit.getScheduler().runTaskTimer(
                 plugin,
@@ -77,15 +92,23 @@ public final class WaypointManager {
     public void setCupboardWaypoint(Player player, Location target) {
         if (player == null || target == null || target.getWorld() == null) return;
 
-        UUID id = player.getUniqueId();
+        UUID playerId = player.getUniqueId();
         Location centered = target.getBlock().getLocation().add(0.5D, 0.5D, 0.5D);
 
-        cupboardTargets.put(id, centered);
+        // Usuwamy poprzedni waypoint tego gracza zanim ustawimy nowy.
+        if (cupboardTracked.remove(playerId)) {
+            sendRemove(player, cupboardWaypointId(playerId));
+        }
 
-        removeMarker(cupboardMarkers.remove(id));
-        removeHologram(cupboardHolograms.remove(id));
+        removeHologram(cupboardHolograms.remove(playerId));
 
-        ensureCupboardMarker(player, centered);
+        cupboardTargets.put(playerId, centered);
+
+        if (player.getWorld() == centered.getWorld()) {
+            sendTrack(player, cupboardWaypointId(playerId), centered, CUPBOARD_COLOR);
+            cupboardTracked.add(playerId);
+        }
+
         updateCupboardHologram(player, centered);
     }
 
@@ -95,136 +118,78 @@ public final class WaypointManager {
         UUID id = player.getUniqueId();
         cupboardTargets.remove(id);
 
-        removeMarker(cupboardMarkers.remove(id));
+        if (cupboardTracked.remove(id)) {
+            sendRemove(player, cupboardWaypointId(id));
+        }
+
         removeHologram(cupboardHolograms.remove(id));
     }
 
     private void tick() {
-        ensureSafeMarker();
+        syncTick++;
+
+        boolean reassertPackets = syncTick % 4 == 0; // co ~2 sekundy
 
         Set<UUID> online = new HashSet<UUID>();
 
         for (Player player : Bukkit.getOnlinePlayers()) {
-            online.add(player.getUniqueId());
+            UUID id = player.getUniqueId();
+            online.add(id);
 
-            configureReceiver(player);
-            updateSafeFor(player);
-            updateCupboardFor(player);
+            enableLocatorBar(player);
+
+            updateSafe(player, reassertPackets);
+            updateCupboard(player, reassertPackets);
         }
 
-        cleanupOffline(cupboardMarkers, online, true);
-        cleanupOffline(safeHolograms, online, false);
-        cleanupOffline(cupboardHolograms, online, false);
+        cleanupOffline(safeHolograms, online);
+        cleanupOffline(cupboardHolograms, online);
 
-        cupboardTargets.keySet().removeIf(id -> !online.contains(id));
+        safeTracked.retainAll(online);
+        cupboardTracked.retainAll(online);
+        cupboardTargets.keySet().retainAll(online);
     }
 
-    /**
-     * Locator bar i receive range musza byc wlaczone, zeby vanilla klient
-     * mogl dostawac waypointy daleko poza render distance.
-     */
-    private void configureReceiver(Player player) {
-        World world = player.getWorld();
-
+    private void enableLocatorBar(Player player) {
         try {
-            world.setGameRule(GameRule.LOCATOR_BAR, true);
+            player.getWorld().setGameRule(GameRule.LOCATOR_BAR, true);
         } catch (Throwable ignored) {
-            // 1.21.11 ma ten gamerule; fallback tylko chroni przed forkiem z innym API.
-        }
-
-        AttributeInstance receive = player.getAttribute(Attribute.WAYPOINT_RECEIVE_RANGE);
-        if (receive != null && receive.getBaseValue() < WAYPOINT_RANGE) {
-            receive.setBaseValue(WAYPOINT_RANGE);
         }
     }
 
-    private void rebuildSafeTarget() {
-        String worldName = plugin.getConfig().getString("safe-zone.world", "world");
-        World world = Bukkit.getWorld(worldName);
+    private void updateSafe(Player player, boolean reassert) {
+        Location target = safeTarget();
 
-        if (world == null) {
-            safeTarget = null;
-            return;
-        }
-
-        int x = plugin.getConfig().getInt("safe-zone.center-x", 0);
-        int z = plugin.getConfig().getInt("safe-zone.center-z", 0);
-
-        double y = world.getHighestBlockYAt(x, z) + 1.0D;
-
-        safeTarget = new Location(
-                world,
-                x + 0.5D,
-                y,
-                z + 0.5D
-        );
-    }
-
-    private void ensureSafeMarker() {
-        if (safeTarget == null || safeTarget.getWorld() == null) {
-            rebuildSafeTarget();
-            if (safeTarget == null) return;
-        }
-
-        if (safeMarker != null
-                && safeMarker.isValid()
-                && safeMarker.getWorld() == safeTarget.getWorld()
-                && safeMarker.getLocation().distanceSquared(safeTarget) < 0.01D) {
-            return;
-        }
-
-        removeMarker(safeMarker);
-        safeMarker = spawnWaypointMarker(safeTarget, SAFE_COLOR);
-
-        if (safeMarker != null) {
-            for (Player player : Bukkit.getOnlinePlayers()) {
-                player.showEntity(plugin, safeMarker);
+        if (target == null || player.getWorld() != target.getWorld()) {
+            if (safeTracked.remove(player.getUniqueId())) {
+                sendRemove(player, SAFE_WAYPOINT_ID);
             }
-        }
-    }
-
-    private void updateSafeFor(Player player) {
-        if (safeTarget == null
-                || safeMarker == null
-                || !safeMarker.isValid()
-                || player.getWorld() != safeTarget.getWorld()) {
 
             removeHologram(safeHolograms.remove(player.getUniqueId()));
             return;
         }
 
-        player.showEntity(plugin, safeMarker);
+        UUID id = player.getUniqueId();
 
-        double distanceSq = horizontalDistanceSquared(player.getLocation(), safeTarget);
-
-        if (distanceSq <= HOLOGRAM_RANGE_SQ) {
-            int distance = (int) Math.round(Math.sqrt(distanceSq));
-
-            Component text = Component.text("◆ SAFE ZONE", NamedTextColor.GREEN)
-                    .decorate(TextDecoration.BOLD)
-                    .append(Component.newline())
-                    .append(Component.text(distance + " blokow", NamedTextColor.WHITE)
-                            .decoration(TextDecoration.BOLD, false));
-
-            Location hologramLocation = safeTarget.clone().add(0.0D, 3.2D, 0.0D);
-            TextDisplay hologram = ensureHologram(
-                    player,
-                    safeHolograms,
-                    hologramLocation
-            );
-
-            if (hologram != null) hologram.text(text);
-        } else {
-            removeHologram(safeHolograms.remove(player.getUniqueId()));
+        if (!safeTracked.contains(id)) {
+            sendTrack(player, SAFE_WAYPOINT_ID, target, SAFE_COLOR);
+            safeTracked.add(id);
+        } else if (reassert) {
+            sendUpdate(player, SAFE_WAYPOINT_ID, target, SAFE_COLOR);
         }
+
+        updateSafeHologram(player, target);
     }
 
-    private void updateCupboardFor(Player player) {
+    private void updateCupboard(Player player, boolean reassert) {
         UUID id = player.getUniqueId();
         Location target = cupboardTargets.get(id);
 
         if (target == null) {
-            removeMarker(cupboardMarkers.remove(id));
+            if (cupboardTracked.remove(id)) {
+                sendRemove(player, cupboardWaypointId(id));
+            }
+
             removeHologram(cupboardHolograms.remove(id));
             return;
         }
@@ -233,7 +198,11 @@ public final class WaypointManager {
                 || !plugin.cupboards().isAuthorizedAtCupboard(player, target)) {
 
             cupboardTargets.remove(id);
-            removeMarker(cupboardMarkers.remove(id));
+
+            if (cupboardTracked.remove(id)) {
+                sendRemove(player, cupboardWaypointId(id));
+            }
+
             removeHologram(cupboardHolograms.remove(id));
 
             player.sendMessage(org.bukkit.ChatColor.RED
@@ -242,95 +211,289 @@ public final class WaypointManager {
         }
 
         if (player.getWorld() != target.getWorld()) {
+            if (cupboardTracked.remove(id)) {
+                sendRemove(player, cupboardWaypointId(id));
+            }
+
             removeHologram(cupboardHolograms.remove(id));
             return;
         }
 
-        ArmorStand marker = ensureCupboardMarker(player, target);
-        if (marker != null) {
-            enforcePrivateVisibility(player, marker);
+        UUID waypointId = cupboardWaypointId(id);
+
+        if (!cupboardTracked.contains(id)) {
+            sendTrack(player, waypointId, target, CUPBOARD_COLOR);
+            cupboardTracked.add(id);
+        } else if (reassert) {
+            sendUpdate(player, waypointId, target, CUPBOARD_COLOR);
         }
 
         updateCupboardHologram(player, target);
     }
 
-    private ArmorStand ensureCupboardMarker(Player owner, Location target) {
-        UUID id = owner.getUniqueId();
-        ArmorStand current = cupboardMarkers.get(id);
+    private Location safeTarget() {
+        String worldName = plugin.getConfig().getString("safe-zone.world", "world");
+        World world = Bukkit.getWorld(worldName);
+        if (world == null) return null;
 
-        if (current != null
-                && current.isValid()
-                && current.getWorld() == target.getWorld()
-                && current.getLocation().distanceSquared(target) < 0.01D) {
-            return current;
+        int x = plugin.getConfig().getInt("safe-zone.center-x", 0);
+        int z = plugin.getConfig().getInt("safe-zone.center-z", 0);
+
+        int y;
+        try {
+            y = world.getHighestBlockYAt(x, z) + 1;
+        } catch (Throwable ignored) {
+            y = world.getSpawnLocation().getBlockY();
         }
 
-        removeMarker(current);
-
-        ArmorStand created = spawnWaypointMarker(target, CUPBOARD_COLOR);
-        if (created == null) return null;
-
-        cupboardMarkers.put(id, created);
-        enforcePrivateVisibility(owner, created);
-        return created;
+        return new Location(
+                world,
+                x + 0.5D,
+                y + 0.5D,
+                z + 0.5D
+        );
     }
 
-    /**
-     * Wybrana Szafa jest waypointem tylko wlasciciela wyboru.
-     * Paper 1.21.11 respektuje hideEntity/showEntity rowniez dla locator bara.
-     */
-    private void enforcePrivateVisibility(Player owner, ArmorStand marker) {
-        for (Player viewer : Bukkit.getOnlinePlayers()) {
-            if (viewer.getUniqueId().equals(owner.getUniqueId())) {
-                viewer.showEntity(plugin, marker);
-            } else {
-                viewer.hideEntity(plugin, marker);
+    private UUID cupboardWaypointId(UUID playerId) {
+        return UUID.nameUUIDFromBytes(
+                ("rustmc:cupboard:" + playerId).getBytes(StandardCharsets.UTF_8)
+        );
+    }
+
+    // ---------------------------------------------------------------- packets
+
+    private void initPacketReflection() {
+        try {
+            Class<?> iconClass =
+                    Class.forName("net.minecraft.world.waypoints.Waypoint$Icon");
+
+            Class<?> blockPosClass =
+                    Class.forName("net.minecraft.core.BlockPos");
+
+            Class<?> packetClass =
+                    Class.forName("net.minecraft.network.protocol.game.ClientboundTrackedWaypointPacket");
+
+            iconConstructor = iconClass.getConstructor();
+            blockPosConstructor = blockPosClass.getConstructor(
+                    int.class,
+                    int.class,
+                    int.class
+            );
+
+            iconColorField = iconClass.getField("color");
+
+            for (Method method : packetClass.getMethods()) {
+                if (method.getParameterCount() == 3
+                        && method.getName().equals("addWaypointPosition")) {
+                    addWaypointPositionMethod = method;
+                } else if (method.getParameterCount() == 3
+                        && method.getName().equals("updateWaypointPosition")) {
+                    updateWaypointPositionMethod = method;
+                } else if (method.getParameterCount() == 1
+                        && method.getName().equals("removeWaypoint")) {
+                    removeWaypointMethod = method;
+                }
+            }
+
+            packetReflectionReady =
+                    addWaypointPositionMethod != null
+                            && updateWaypointPositionMethod != null
+                            && removeWaypointMethod != null;
+
+            if (!packetReflectionReady) {
+                throw new IllegalStateException("Brakuje metod waypoint packet 1.21.11");
+            }
+
+        } catch (Throwable ex) {
+            packetReflectionReady = false;
+            packetReflectionFailed = true;
+            plugin.getLogger().warning(
+                    "Nie udalo sie uruchomic natywnych waypoint packetow 1.21.11: "
+                            + ex.getMessage()
+            );
+        }
+    }
+
+    private void sendTrack(
+            Player player,
+            UUID waypointId,
+            Location target,
+            int rgb) {
+
+        sendPositionPacket(
+                player,
+                waypointId,
+                target,
+                rgb,
+                false
+        );
+    }
+
+    private void sendUpdate(
+            Player player,
+            UUID waypointId,
+            Location target,
+            int rgb) {
+
+        sendPositionPacket(
+                player,
+                waypointId,
+                target,
+                rgb,
+                true
+        );
+    }
+
+    private void sendPositionPacket(
+            Player player,
+            UUID waypointId,
+            Location target,
+            int rgb,
+            boolean update) {
+
+        if (!packetReflectionReady
+                || player == null
+                || !player.isOnline()
+                || target == null) {
+            return;
+        }
+
+        try {
+            Object icon = iconConstructor.newInstance();
+
+            // Waypoint.Icon#color jest publicznym Optional<Integer> w 1.21.11.
+            iconColorField.set(icon, Optional.of(rgb));
+
+            Object blockPos = blockPosConstructor.newInstance(
+                    target.getBlockX(),
+                    target.getBlockY(),
+                    target.getBlockZ()
+            );
+
+            Object packet = (update
+                    ? updateWaypointPositionMethod
+                    : addWaypointPositionMethod)
+                    .invoke(
+                            null,
+                            waypointId,
+                            icon,
+                            blockPos
+                    );
+
+            sendPacket(player, packet);
+
+        } catch (Throwable ex) {
+            packetError(ex);
+        }
+    }
+
+    private void sendRemove(Player player, UUID waypointId) {
+        if (!packetReflectionReady
+                || player == null
+                || !player.isOnline()) {
+            return;
+        }
+
+        try {
+            Object packet = removeWaypointMethod.invoke(
+                    null,
+                    waypointId
+            );
+
+            sendPacket(player, packet);
+
+        } catch (Throwable ex) {
+            packetError(ex);
+        }
+    }
+
+    private void sendPacket(Player player, Object packet) throws Exception {
+        Object handle = player.getClass()
+                .getMethod("getHandle")
+                .invoke(player);
+
+        Field connectionField = handle.getClass()
+                .getField("connection");
+
+        Object connection = connectionField.get(handle);
+
+        Method sendMethod = null;
+
+        for (Method method : connection.getClass().getMethods()) {
+            if (!method.getName().equals("send")
+                    || method.getParameterCount() != 1) {
+                continue;
+            }
+
+            if (method.getParameterTypes()[0].isAssignableFrom(packet.getClass())) {
+                sendMethod = method;
+                break;
             }
         }
+
+        if (sendMethod == null) {
+            throw new NoSuchMethodException(
+                    "Nie znaleziono ServerGamePacketListenerImpl#send(Packet)"
+            );
+        }
+
+        sendMethod.invoke(connection, packet);
     }
 
-    private ArmorStand spawnWaypointMarker(Location target, Color color) {
-        if (target == null || target.getWorld() == null) return null;
+    private void packetError(Throwable ex) {
+        if (packetReflectionFailed) return;
 
-        acquireChunkTicket(target);
+        packetReflectionFailed = true;
 
-        ArmorStand stand = target.getWorld().spawn(
-                target,
-                ArmorStand.class,
-                entity -> {
-                    entity.setPersistent(false);
-                    entity.setInvisible(true);
-                    entity.setMarker(true);
-                    entity.setGravity(false);
-                    entity.setInvulnerable(true);
-                    entity.setSilent(true);
-                    entity.setCollidable(false);
-                    entity.setCanPickupItems(false);
-                    entity.setCustomNameVisible(false);
+        plugin.getLogger().warning(
+                "Blad podczas wysylania natywnego waypointu 1.21.11: "
+                        + ex.getClass().getSimpleName()
+                        + ": "
+                        + ex.getMessage()
+        );
+    }
 
-                    AttributeInstance transmit =
-                            entity.getAttribute(Attribute.WAYPOINT_TRANSMIT_RANGE);
+    // ---------------------------------------------------------------- close holograms
 
-                    if (transmit != null) {
-                        transmit.setBaseValue(WAYPOINT_RANGE);
-                    }
+    private void updateSafeHologram(Player player, Location target) {
+        UUID id = player.getUniqueId();
 
-                    entity.setWaypointColor(color);
-                }
+        double distanceSq = horizontalDistanceSquared(
+                player.getLocation(),
+                target
         );
 
-        return stand;
+        if (distanceSq > HOLOGRAM_RANGE_SQ) {
+            removeHologram(safeHolograms.remove(id));
+            return;
+        }
+
+        int distance = (int) Math.round(Math.sqrt(distanceSq));
+
+        Component text = Component.text("◆ SAFE ZONE", NamedTextColor.GREEN)
+                .decorate(TextDecoration.BOLD)
+                .append(Component.newline())
+                .append(Component.text(distance + " blokow", NamedTextColor.WHITE)
+                        .decoration(TextDecoration.BOLD, false));
+
+        TextDisplay display = ensureHologram(
+                player,
+                safeHolograms,
+                target.clone().add(0.0D, 3.2D, 0.0D)
+        );
+
+        if (display != null) {
+            display.text(text);
+        }
     }
 
     private void updateCupboardHologram(Player player, Location target) {
         UUID id = player.getUniqueId();
 
-        if (player.getWorld() != target.getWorld()) {
-            removeHologram(cupboardHolograms.remove(id));
-            return;
-        }
-
-        double distanceSq = horizontalDistanceSquared(player.getLocation(), target);
+        double distanceSq = horizontalDistanceSquared(
+                player.getLocation(),
+                target
+        );
 
         if (distanceSq > HOLOGRAM_RANGE_SQ) {
             removeHologram(cupboardHolograms.remove(id));
@@ -345,21 +508,17 @@ public final class WaypointManager {
                 .append(Component.text(distance + " blokow", NamedTextColor.WHITE)
                         .decoration(TextDecoration.BOLD, false));
 
-        Location hologramLocation = target.clone().add(0.0D, 2.2D, 0.0D);
-
-        TextDisplay hologram = ensureHologram(
+        TextDisplay display = ensureHologram(
                 player,
                 cupboardHolograms,
-                hologramLocation
+                target.clone().add(0.0D, 2.2D, 0.0D)
         );
 
-        if (hologram != null) hologram.text(text);
+        if (display != null) {
+            display.text(text);
+        }
     }
 
-    /**
-     * Zwykly, nieruchomy hologram uzywany tylko blisko celu.
-     * Nie ma zadnej translacji zależnej od gracza.
-     */
     private TextDisplay ensureHologram(
             Player player,
             Map<UUID, TextDisplay> map,
@@ -372,6 +531,7 @@ public final class WaypointManager {
                 && current.isValid()
                 && current.getWorld() == target.getWorld()
                 && current.getLocation().distanceSquared(target) < 0.01D) {
+
             player.showEntity(plugin, current);
             return current;
         }
@@ -391,7 +551,7 @@ public final class WaypointManager {
                     display.setShadowed(true);
                     display.setDefaultBackground(false);
                     display.setAlignment(TextDisplay.TextAlignment.CENTER);
-                    display.setViewRange(4.0F);
+                    display.setViewRange(10.0F);
                     display.setDisplayWidth(0.0F);
                     display.setDisplayHeight(0.0F);
                 }
@@ -399,88 +559,34 @@ public final class WaypointManager {
 
         player.showEntity(plugin, created);
         map.put(id, created);
+
         return created;
     }
 
     private double horizontalDistanceSquared(Location a, Location b) {
         double dx = a.getX() - b.getX();
         double dz = a.getZ() - b.getZ();
+
         return dx * dx + dz * dz;
     }
 
-    private void acquireChunkTicket(Location location) {
-        if (location == null || location.getWorld() == null) return;
+    private void cleanupOffline(
+            Map<UUID, TextDisplay> displays,
+            Set<UUID> online) {
 
-        World world = location.getWorld();
-        int chunkX = location.getBlockX() >> 4;
-        int chunkZ = location.getBlockZ() >> 4;
-        String key = chunkKey(world, chunkX, chunkZ);
-
-        int refs = chunkTicketRefs.getOrDefault(key, 0);
-
-        if (refs == 0) {
-            world.addPluginChunkTicket(chunkX, chunkZ, plugin);
-        }
-
-        chunkTicketRefs.put(key, refs + 1);
-    }
-
-    private void releaseChunkTicket(Location location) {
-        if (location == null || location.getWorld() == null) return;
-
-        World world = location.getWorld();
-        int chunkX = location.getBlockX() >> 4;
-        int chunkZ = location.getBlockZ() >> 4;
-        String key = chunkKey(world, chunkX, chunkZ);
-
-        Integer refs = chunkTicketRefs.get(key);
-        if (refs == null) return;
-
-        if (refs <= 1) {
-            chunkTicketRefs.remove(key);
-            world.removePluginChunkTicket(chunkX, chunkZ, plugin);
-        } else {
-            chunkTicketRefs.put(key, refs - 1);
-        }
-    }
-
-    private String chunkKey(World world, int chunkX, int chunkZ) {
-        return world.getUID() + ":" + chunkX + ":" + chunkZ;
-    }
-
-    private <T> void cleanupOffline(
-            Map<UUID, T> map,
-            Set<UUID> online,
-            boolean marker) {
-
-        Iterator<Map.Entry<UUID, T>> iterator = map.entrySet().iterator();
+        Iterator<Map.Entry<UUID, TextDisplay>> iterator =
+                displays.entrySet().iterator();
 
         while (iterator.hasNext()) {
-            Map.Entry<UUID, T> entry = iterator.next();
-            if (online.contains(entry.getKey())) continue;
+            Map.Entry<UUID, TextDisplay> entry = iterator.next();
 
-            Object value = entry.getValue();
-
-            if (marker && value instanceof ArmorStand) {
-                removeMarker((ArmorStand) value);
-            } else if (value instanceof TextDisplay) {
-                removeHologram((TextDisplay) value);
+            if (online.contains(entry.getKey())) {
+                continue;
             }
 
+            removeHologram(entry.getValue());
             iterator.remove();
         }
-    }
-
-    private void removeMarker(ArmorStand marker) {
-        if (marker == null) return;
-
-        Location location = marker.getLocation();
-
-        if (marker.isValid()) {
-            marker.remove();
-        }
-
-        releaseChunkTicket(location);
     }
 
     private void removeHologram(TextDisplay hologram) {
@@ -495,11 +601,16 @@ public final class WaypointManager {
             task = null;
         }
 
-        removeMarker(safeMarker);
-        safeMarker = null;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            UUID id = player.getUniqueId();
 
-        for (ArmorStand marker : cupboardMarkers.values()) {
-            removeMarker(marker);
+            if (safeTracked.contains(id)) {
+                sendRemove(player, SAFE_WAYPOINT_ID);
+            }
+
+            if (cupboardTracked.contains(id)) {
+                sendRemove(player, cupboardWaypointId(id));
+            }
         }
 
         for (TextDisplay hologram : safeHolograms.values()) {
@@ -510,15 +621,10 @@ public final class WaypointManager {
             removeHologram(hologram);
         }
 
-        cupboardMarkers.clear();
         safeHolograms.clear();
         cupboardHolograms.clear();
+        safeTracked.clear();
+        cupboardTracked.clear();
         cupboardTargets.clear();
-
-        for (World world : Bukkit.getWorlds()) {
-            world.removePluginChunkTickets(plugin);
-        }
-
-        chunkTicketRefs.clear();
     }
 }
