@@ -774,6 +774,17 @@ public final class Placer {
         Placement best =
                 null;
 
+        /*
+         * Przy wielopoziomowej bazie ray potrafi trafic jednoczesnie socket
+         * dolnego stropu i dachu nad glowa. Wczesniej wybieralismy po prostu
+         * najblizszy geometrycznie kandydat, nawet gdy byl niepoprawny, przez
+         * co poprawna sciana miedzy dwoma stropami byla "nie do postawienia".
+         *
+         * Od teraz poprawny kandydat ZAWSZE ma pierwszenstwo przed czerwonym.
+         */
+        boolean bestIsValid =
+                false;
+
         for (Structure s :
                 bm.near(
                         wn,
@@ -847,9 +858,19 @@ public final class Placer {
                                     hitDist + 4.0D
                             );
 
-                    if (d < bestD) {
-                        bestD = d;
-                        best = candidate;
+                    if (d < SOCKET_TOL) {
+                        validate(p, candidate);
+
+                        if (candidate.valid) {
+                            if (!bestIsValid || d < bestD) {
+                                bestD = d;
+                                best = candidate;
+                                bestIsValid = true;
+                            }
+                        } else if (!bestIsValid && d < bestD) {
+                            bestD = d;
+                            best = candidate;
+                        }
                     }
                 }
 
@@ -998,9 +1019,24 @@ public final class Placer {
                                 hitDist
                         );
 
-                if (d < bestD) {
-                    bestD = d;
-                    best = candidate;
+                if (d < SOCKET_TOL) {
+                    /*
+                     * Kluczowy fix dla scian na pietrach:
+                     * walidujemy wszystkie sensowne sockety i wybieramy
+                     * poprawny, zamiast czerwonego socketa z dachu nad glowa.
+                     */
+                    validate(p, candidate);
+
+                    if (candidate.valid) {
+                        if (!bestIsValid || d < bestD) {
+                            bestD = d;
+                            best = candidate;
+                            bestIsValid = true;
+                        }
+                    } else if (!bestIsValid && d < bestD) {
+                        bestD = d;
+                        best = candidate;
+                    }
                 }
             }
         }
@@ -1532,20 +1568,20 @@ public final class Placer {
                     pl.y
                             - PieceType.ROOF_OFFSET;
 
+            /*
+             * Dach/strop musi miec PRAWDZIWA podpore konstrukcyjna.
+             * Wczesniej pojedynczy podparty dach pozwalal lancuchowo doklejac
+             * kolejne stropy bez zadnej sciany pod nimi. To robilo latajace
+             * sufity i rozwalalo logike pietrow.
+             */
             if (!bm.hasFullWall(
                     wn,
                     pl.x,
                     slabY,
-                    pl.z)
-
-                    && !bm.hasSlabNeighbor(
-                    wn,
-                    pl.x,
-                    pl.y,
                     pl.z)) {
 
                 pl.fail(
-                        "Dach wymaga sciany pod spodem albo sasiedniego dachu."
+                        "Dach wymaga pelnej sciany pod spodem."
                 );
 
                 return;
