@@ -187,7 +187,7 @@ public final class CraftingListener implements Listener {
                 || type == Material.CHEST
                 || type == Material.ENCHANTING_TABLE
                 || type == Material.ANVIL
-                || type == Material.RED_BED
+                || isBed(type)
                 || type == Material.SPONGE) {
             return;
         }
@@ -224,7 +224,7 @@ public final class CraftingListener implements Listener {
                 || b.getType() == Material.CHEST
                 || b.getType() == Material.ENCHANTING_TABLE
                 || b.getType() == Material.ANVIL
-                || b.getType() == Material.RED_BED) return;
+                || isBed(b.getType())) return;
 
         // STONE i LOG/LOG_2 zostawiamy RockManagerowi.
         // Jesli to prawdziwa skalka/drzewo, RockManager przejmie event.
@@ -236,6 +236,10 @@ public final class CraftingListener implements Listener {
         e.setCancelled(true);
         e.setExpToDrop(0);
         ActionBar.send(e.getPlayer(), ChatColor.RED + "Nie mozesz niszczyc mapy");
+    }
+
+    private boolean isBed(Material material) {
+        return material != null && material.name().endsWith("_BED");
     }
 
     @EventHandler

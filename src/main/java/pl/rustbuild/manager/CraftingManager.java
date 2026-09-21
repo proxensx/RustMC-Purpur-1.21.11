@@ -29,11 +29,38 @@ public final class CraftingManager {
     public static final String TOOLS_TITLE = ChatColor.GOLD + "Crafting " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Narzedzia";
     public static final String COMBAT_TITLE = ChatColor.GOLD + "Crafting " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Walka";
     public static final String AMOUNT_TITLE = ChatColor.GOLD + "Crafting " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Ilosc";
+    public static final String BED_COLOR_TITLE = ChatColor.GOLD + "Crafting " + ChatColor.DARK_GRAY + "» " + ChatColor.LIGHT_PURPLE + "Kolor lozka";
     public static final String QUEUE_TITLE = ChatColor.GOLD + "Crafting " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Kolejka";
 
     private final RustBuildPlugin plugin;
     private final Map<UUID, CraftRecipe> selected = new HashMap<UUID, CraftRecipe>();
+    private final Map<UUID, Integer> selectedBedAmounts = new HashMap<UUID, Integer>();
     private final Map<UUID, Deque<CraftJob>> queues = new HashMap<UUID, Deque<CraftJob>>();
+
+    private static final Material[] BED_COLORS = {
+            Material.WHITE_BED,
+            Material.ORANGE_BED,
+            Material.MAGENTA_BED,
+            Material.LIGHT_BLUE_BED,
+            Material.YELLOW_BED,
+            Material.LIME_BED,
+            Material.PINK_BED,
+            Material.GRAY_BED,
+            Material.LIGHT_GRAY_BED,
+            Material.CYAN_BED,
+            Material.PURPLE_BED,
+            Material.BLUE_BED,
+            Material.BROWN_BED,
+            Material.GREEN_BED,
+            Material.RED_BED,
+            Material.BLACK_BED
+    };
+
+    private static final int[] BED_COLOR_SLOTS = {
+            1,2,3,4,5,6,7,
+            10,11,12,13,14,15,16,
+            19,20
+    };
     private final Map<UUID, Scoreboard> previousBoards = new HashMap<UUID, Scoreboard>();
 
     private final CraftRecipe plan;
@@ -307,6 +334,62 @@ public final class CraftingManager {
         p.openInventory(inv);
     }
 
+    private void openBedColor(Player p, int amount) {
+        selectedBedAmounts.put(p.getUniqueId(), amount);
+
+        Inventory inv = Bukkit.createInventory(null, 27, BED_COLOR_TITLE);
+        fill(inv);
+
+        for (int i = 0; i < BED_COLORS.length; i++) {
+            Material material = BED_COLORS[i];
+            ItemStack bedIcon = named(
+                    material,
+                    ChatColor.LIGHT_PURPLE + bedColorName(material),
+                    ChatColor.GRAY + "Ilosc: " + ChatColor.WHITE + amount,
+                    ChatColor.GRAY + "Koszt: " + ChatColor.WHITE + costSummary(bed, amount),
+                    ChatColor.YELLOW + "Kliknij, aby wybrac kolor"
+            );
+            bedIcon.setAmount(Math.max(1, Math.min(64, amount)));
+            inv.setItem(BED_COLOR_SLOTS[i], bedIcon);
+        }
+
+        inv.setItem(26, named(
+                Material.BLACK_STAINED_GLASS_PANE,
+                (byte) 14,
+                ChatColor.RED + "Wroc",
+                ChatColor.GRAY + "Wroc do wyboru ilosci"
+        ));
+
+        p.openInventory(inv);
+    }
+
+    private Material bedMaterialForSlot(int slot) {
+        for (int i = 0; i < BED_COLOR_SLOTS.length; i++) {
+            if (BED_COLOR_SLOTS[i] == slot) return BED_COLORS[i];
+        }
+        return null;
+    }
+
+    private String bedColorName(Material material) {
+        if (material == Material.WHITE_BED) return "Biale";
+        if (material == Material.ORANGE_BED) return "Pomaranczowe";
+        if (material == Material.MAGENTA_BED) return "Magenta";
+        if (material == Material.LIGHT_BLUE_BED) return "Jasnoniebieskie";
+        if (material == Material.YELLOW_BED) return "Zolte";
+        if (material == Material.LIME_BED) return "Limonkowe";
+        if (material == Material.PINK_BED) return "Rozowe";
+        if (material == Material.GRAY_BED) return "Szare";
+        if (material == Material.LIGHT_GRAY_BED) return "Jasnoszare";
+        if (material == Material.CYAN_BED) return "Turkusowe";
+        if (material == Material.PURPLE_BED) return "Fioletowe";
+        if (material == Material.BLUE_BED) return "Niebieskie";
+        if (material == Material.BROWN_BED) return "Brazowe";
+        if (material == Material.GREEN_BED) return "Zielone";
+        if (material == Material.RED_BED) return "Czerwone";
+        if (material == Material.BLACK_BED) return "Czarne";
+        return "Lozko";
+    }
+
     public void openQueue(Player p) {
         Inventory inv = Bukkit.createInventory(null, 54, QUEUE_TITLE);
         fill(inv);
@@ -326,7 +409,7 @@ public final class CraftingManager {
                 boolean active = index == 0;
                 double seconds = active ? Math.max(0, job.ticksLeft) / 20.0D : totalSecondsBefore(q, index);
 
-                ItemStack icon = job.recipe.factory.create();
+                ItemStack icon = job.factory.create();
                 if (icon == null || icon.getType() == Material.AIR) {
                     icon = new ItemStack(job.recipe.icon);
                 }
@@ -339,7 +422,7 @@ public final class CraftingManager {
                     List<String> lore = new ArrayList<String>();
                     lore.add(active ? ChatColor.GREEN + "Aktualnie craftowane" : ChatColor.GRAY + "Oczekuje w kolejce");
                     lore.add(ChatColor.GRAY + "Pozostalo: " + ChatColor.WHITE + job.remaining);
-                    if (active) lore.add(ChatColor.GRAY + "Do nastepnego: " + ChatColor.WHITE + String.format(Locale.US, "%.1fs", seconds));
+                    if (active) lore.add(ChatColor.GRAY + "Do nastepnego: " + ChatColor.WHITE + formatTicks(job.ticksLeft));
                     lore.add("");
                     lore.add(ChatColor.RED + "Kliknij, aby anulowac");
                     lore.add(ChatColor.GRAY + "Zwrot: " + ChatColor.WHITE + costSummary(job.recipe, job.remaining));
@@ -404,7 +487,43 @@ public final class CraftingManager {
 
             int amount = amountForSlot(slot);
             CraftRecipe recipe = selected.get(p.getUniqueId());
-            if (amount > 0 && recipe != null) queue(p, recipe, amount);
+
+            if (amount > 0 && recipe != null) {
+                if (recipe == bed) {
+                    openBedColor(p, amount);
+                } else {
+                    queue(p, recipe, amount);
+                }
+            }
+            return;
+        }
+
+        if (BED_COLOR_TITLE.equals(title)) {
+            if (slot == 26) {
+                selectedBedAmounts.remove(p.getUniqueId());
+                openAmount(p, bed);
+                return;
+            }
+
+            Material chosenBed = bedMaterialForSlot(slot);
+            Integer amount = selectedBedAmounts.get(p.getUniqueId());
+
+            if (chosenBed != null && amount != null && amount > 0) {
+                final Material outputMaterial = chosenBed;
+                selectedBedAmounts.remove(p.getUniqueId());
+
+                queue(
+                        p,
+                        bed,
+                        amount,
+                        new ItemFactory() {
+                            @Override
+                            public ItemStack create() {
+                                return new ItemStack(outputMaterial);
+                            }
+                        }
+                );
+            }
             return;
         }
 
@@ -474,6 +593,10 @@ public final class CraftingManager {
     }
 
     private void queue(Player p, CraftRecipe recipe, int amount) {
+        queue(p, recipe, amount, recipe.factory);
+    }
+
+    private void queue(Player p, CraftRecipe recipe, int amount, ItemFactory outputFactory) {
         if (!plugin.blueprints().isUnlocked(p, recipe.name)) {
             p.sendMessage(ChatColor.RED + "Nie masz wymaganego schematu.");
             return;
@@ -500,7 +623,7 @@ public final class CraftingManager {
             queues.put(p.getUniqueId(), q);
         }
 
-        q.addLast(new CraftJob(recipe, amount, recipe.ticksPerItem));
+        q.addLast(new CraftJob(recipe, amount, recipe.ticksPerItem, outputFactory));
 
         p.closeInventory();
         p.sendMessage(ChatColor.GREEN + "Dodano do kolejki: " + ChatColor.WHITE + recipe.name + " x" + amount);
@@ -518,7 +641,7 @@ public final class CraftingManager {
             job.ticksLeft--;
 
             if (job.ticksLeft <= 0) {
-                give(p, job.recipe.factory.create());
+                give(p, job.factory.create());
                 p.playSound(p.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.65F, 1.65F);
                 job.remaining--;
 
@@ -580,7 +703,7 @@ public final class CraftingManager {
         int score = 12;
         obj.getScore(ChatColor.YELLOW + "Wytwarzanie:").setScore(score--);
         obj.getScore(ChatColor.RED + "- " + shortName(active.recipe.name, 7) + " x" + active.remaining).setScore(score--);
-        obj.getScore(ChatColor.YELLOW + String.format(Locale.US, "%.1fs", Math.max(0, active.ticksLeft) / 20.0D)).setScore(score--);
+        obj.getScore(ChatColor.YELLOW + formatTicks(active.ticksLeft)).setScore(score--);
         obj.getScore(" ").setScore(score--);
         obj.getScore(ChatColor.GRAY + "W kolejce:").setScore(score--);
 
@@ -600,6 +723,21 @@ public final class CraftingManager {
         p.setScoreboard(board);
     }
 
+    private String formatTicks(int ticks) {
+        long seconds = Math.max(0L, (ticks + 19L) / 20L);
+
+        if (seconds < 60L) {
+            return seconds + " s";
+        }
+
+        long minutes = seconds / 60L;
+        long rest = seconds % 60L;
+
+        return rest == 0L
+                ? minutes + " min"
+                : minutes + " min " + rest + " s";
+    }
+
     private String shortName(String name, int max) {
         if (name == null) return "?";
         return name.length() <= max ? name : name.substring(0, max);
@@ -611,6 +749,7 @@ public final class CraftingManager {
     }
 
     public void quit(Player p) {
+        selectedBedAmounts.remove(p.getUniqueId());
         clearBoard(p);
     }
 
@@ -624,6 +763,7 @@ public final class CraftingManager {
                 || TOOLS_TITLE.equals(title)
                 || COMBAT_TITLE.equals(title)
                 || AMOUNT_TITLE.equals(title)
+                || BED_COLOR_TITLE.equals(title)
                 || QUEUE_TITLE.equals(title);
     }
 
@@ -773,11 +913,13 @@ public final class CraftingManager {
 
     private static final class CraftJob {
         final CraftRecipe recipe;
+        final ItemFactory factory;
         int remaining;
         int ticksLeft;
 
-        CraftJob(CraftRecipe recipe, int remaining, int ticksLeft) {
+        CraftJob(CraftRecipe recipe, int remaining, int ticksLeft, ItemFactory factory) {
             this.recipe = recipe;
+            this.factory = factory == null ? recipe.factory : factory;
             this.remaining = remaining;
             this.ticksLeft = ticksLeft;
         }
