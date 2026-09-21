@@ -74,12 +74,15 @@ public final class CraftingManager {
     private final CraftRecipe bed;
     private final CraftRecipe c4;
     private final CraftRecipe woodPickaxe;
+    private final CraftRecipe stonePickaxe;
     private final CraftRecipe ironPickaxe;
     private final CraftRecipe diamondPickaxe;
     private final CraftRecipe woodAxe;
+    private final CraftRecipe stoneAxe;
     private final CraftRecipe ironAxe;
     private final CraftRecipe diamondAxe;
     private final CraftRecipe woodHoe;
+    private final CraftRecipe stoneHoe;
     private final CraftRecipe ironHoe;
     private final CraftRecipe diamondHoe;
     private final CraftRecipe ironHelmet;
@@ -90,6 +93,7 @@ public final class CraftingManager {
     private final CraftRecipe diamondChestplate;
     private final CraftRecipe diamondLeggings;
     private final CraftRecipe diamondBoots;
+    private final CraftRecipe stoneSword;
     private final CraftRecipe ironSword;
     private final CraftRecipe diamondSword;
     private final CraftRecipe bow;
@@ -145,6 +149,10 @@ public final class CraftingManager {
             public ItemStack create() { return new ItemStack(Material.WOODEN_PICKAXE); }
         });
 
+        stonePickaxe = new CraftRecipe("Kamienny Kilof", Material.STONE_PICKAXE, Material.COBBLESTONE, 3, 50, new ItemFactory() {
+            public ItemStack create() { return new ItemStack(Material.STONE_PICKAXE); }
+        });
+
         ironPickaxe = new CraftRecipe("Zelazny Kilof", Material.IRON_PICKAXE, Material.IRON_INGOT, 3, 60, new ItemFactory() {
             public ItemStack create() { return new ItemStack(Material.IRON_PICKAXE); }
         });
@@ -157,6 +165,10 @@ public final class CraftingManager {
             public ItemStack create() { return new ItemStack(Material.WOODEN_AXE); }
         });
 
+        stoneAxe = new CraftRecipe("Kamienna Siekiera", Material.STONE_AXE, Material.COBBLESTONE, 3, 50, new ItemFactory() {
+            public ItemStack create() { return new ItemStack(Material.STONE_AXE); }
+        });
+
         ironAxe = new CraftRecipe("Zelazna Siekiera", Material.IRON_AXE, Material.IRON_INGOT, 3, 60, new ItemFactory() {
             public ItemStack create() { return new ItemStack(Material.IRON_AXE); }
         });
@@ -167,6 +179,10 @@ public final class CraftingManager {
 
         woodHoe = new CraftRecipe("Drewniana Motyka", Material.WOODEN_HOE, Material.OAK_LOG, 2, 40, new ItemFactory() {
             public ItemStack create() { return new ItemStack(Material.WOODEN_HOE); }
+        });
+
+        stoneHoe = new CraftRecipe("Kamienna Motyka", Material.STONE_HOE, Material.COBBLESTONE, 2, 50, new ItemFactory() {
+            public ItemStack create() { return new ItemStack(Material.STONE_HOE); }
         });
 
         ironHoe = new CraftRecipe("Zelazna Motyka", Material.IRON_HOE, Material.IRON_INGOT, 2, 60, new ItemFactory() {
@@ -185,6 +201,7 @@ public final class CraftingManager {
         diamondChestplate = simple("Diamentowy Napiersnik", Material.DIAMOND_CHESTPLATE, Material.DIAMOND, 8, 180);
         diamondLeggings = simple("Diamentowe Spodnie", Material.DIAMOND_LEGGINGS, Material.DIAMOND, 7, 160);
         diamondBoots = simple("Diamentowe Buty", Material.DIAMOND_BOOTS, Material.DIAMOND, 4, 100);
+        stoneSword = simple("Kamienny Miecz", Material.STONE_SWORD, Material.COBBLESTONE, 2, 50);
         ironSword = simple("Zelazny Miecz", Material.IRON_SWORD, Material.IRON_INGOT, 2, 70);
         diamondSword = simple("Diamentowy Miecz", Material.DIAMOND_SWORD, Material.DIAMOND, 2, 110);
         bow = simple("Luk", Material.BOW, Material.OAK_LOG, 10, 80);
@@ -253,21 +270,24 @@ public final class CraftingManager {
             CraftRecipe[] rs = {plan, hammer, cupboard, furnace, chest, enchantingTable, pumpkinPie, anvil, bed};
             putRecipes(inv, p, rs);
         } else if (category == 1) {
-            // Narzedzia w czytelnych rzedach: kilofy, siekiery, motyki.
+            // Narzedzia w czytelnych rzedach: drewno -> kamien -> zelazo -> diament.
             inv.setItem(19, recipeIcon(p, woodPickaxe));
-            inv.setItem(20, recipeIcon(p, ironPickaxe));
-            inv.setItem(21, recipeIcon(p, diamondPickaxe));
+            inv.setItem(20, recipeIcon(p, stonePickaxe));
+            inv.setItem(21, recipeIcon(p, ironPickaxe));
+            inv.setItem(22, recipeIcon(p, diamondPickaxe));
 
             inv.setItem(28, recipeIcon(p, woodAxe));
-            inv.setItem(29, recipeIcon(p, ironAxe));
-            inv.setItem(30, recipeIcon(p, diamondAxe));
+            inv.setItem(29, recipeIcon(p, stoneAxe));
+            inv.setItem(30, recipeIcon(p, ironAxe));
+            inv.setItem(31, recipeIcon(p, diamondAxe));
 
             inv.setItem(37, recipeIcon(p, woodHoe));
-            inv.setItem(38, recipeIcon(p, ironHoe));
-            inv.setItem(39, recipeIcon(p, diamondHoe));
+            inv.setItem(38, recipeIcon(p, stoneHoe));
+            inv.setItem(39, recipeIcon(p, ironHoe));
+            inv.setItem(40, recipeIcon(p, diamondHoe));
         } else {
-            // Walka: pancerze sa ulozone zestawami, a bron tworzy jeden
-            // zwarty rzad. C4 jest bezposrednio obok mieczy.
+            // Walka: pancerze sa ulozone zestawami. C4 siedzi obok
+            // diamentowych butow, a dolny rzad zostaje czysty dla broni/consumables.
             inv.setItem(19, recipeIcon(p, ironHelmet));
             inv.setItem(20, recipeIcon(p, ironChestplate));
             inv.setItem(21, recipeIcon(p, ironLeggings));
@@ -277,10 +297,11 @@ public final class CraftingManager {
             inv.setItem(29, recipeIcon(p, diamondChestplate));
             inv.setItem(30, recipeIcon(p, diamondLeggings));
             inv.setItem(31, recipeIcon(p, diamondBoots));
+            inv.setItem(32, recipeIcon(p, c4));
 
-            inv.setItem(37, recipeIcon(p, ironSword));
-            inv.setItem(38, recipeIcon(p, diamondSword));
-            inv.setItem(39, recipeIcon(p, c4));
+            inv.setItem(37, recipeIcon(p, stoneSword));
+            inv.setItem(38, recipeIcon(p, ironSword));
+            inv.setItem(39, recipeIcon(p, diamondSword));
             inv.setItem(40, recipeIcon(p, bow));
             inv.setItem(41, recipeIcon(p, arrows));
             inv.setItem(42, recipeIcon(p, goldenApple));
@@ -466,9 +487,10 @@ public final class CraftingManager {
             if (slot == 53) { openQueue(p); return; }
 
             CraftRecipe[] all = {plan, hammer, cupboard, furnace, chest, enchantingTable, pumpkinPie, anvil, bed,
-                    woodPickaxe, ironPickaxe, diamondPickaxe, woodAxe, ironAxe, diamondAxe,
-                    woodHoe, ironHoe, diamondHoe,
-                    c4, ironSword, diamondSword, bow, arrows, goldenApple, enchantedGoldenApple,
+                    woodPickaxe, stonePickaxe, ironPickaxe, diamondPickaxe,
+                    woodAxe, stoneAxe, ironAxe, diamondAxe,
+                    woodHoe, stoneHoe, ironHoe, diamondHoe,
+                    c4, stoneSword, ironSword, diamondSword, bow, arrows, goldenApple, enchantedGoldenApple,
                     ironHelmet, ironChestplate, ironLeggings, ironBoots,
                     diamondHelmet, diamondChestplate, diamondLeggings, diamondBoots};
             ItemStack clicked = (slot >= 0 && slot < 54) ? p.getOpenInventory().getTopInventory().getItem(slot) : null;

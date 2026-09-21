@@ -35,6 +35,7 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
         add("diamond_pickaxe", "Diamentowy Kilof", Material.DIAMOND_PICKAXE, 3.0);
         add("diamond_axe", "Diamentowa Siekiera", Material.DIAMOND_AXE, 3.0);
         add("wood_hoe", "Drewniana Motyka", Material.WOODEN_HOE, 18.0);
+        add("stone_hoe", "Kamienna Motyka", Material.STONE_HOE, 15.0);
         add("iron_hoe", "Zelazna Motyka", Material.IRON_HOE, 10.0);
         add("diamond_hoe", "Diamentowa Motyka", Material.DIAMOND_HOE, 3.0);
         add("iron_sword", "Zelazny Miecz", Material.IRON_SWORD, 12.0);
@@ -70,7 +71,7 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
     }
     private Set<String> learned(UUID id){ Set<String>s=learned.get(id); if(s==null){s=new HashSet<String>();learned.put(id,s);} return s; }
     public ItemStack createBlueprint(Blueprint b) {
-        ItemStack it=new ItemStack(Material.PAPER); ItemMeta m=it.getItemMeta();
+        ItemStack it=new ItemStack(Material.BOOK); ItemMeta m=it.getItemMeta();
         m.displayName(Text.mini("<gradient:#22d3ee:#60a5fa><bold>Schemat:</bold></gradient> <white>"+b.name+"</white>"));
         m.lore(Arrays.asList(
                 Text.mini("<gray>PPM, aby nauczyc sie schematu</gray>"),
@@ -92,7 +93,9 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
         p.sendMessage(ChatColor.GREEN+"Odblokowano schemat: "+ChatColor.GOLD+b.name+ChatColor.GREEN+"!");
     }
     private Blueprint fromItem(ItemStack it){
-        if(it==null||it.getType()!=Material.PAPER||!it.hasItemMeta())return null;
+        if(it==null||!it.hasItemMeta())return null;
+        // Nowe schematy sa BOOK. PAPER zostaje tylko jako migracja starych itemow.
+        if(it.getType()!=Material.BOOK && it.getType()!=Material.PAPER)return null;
         ItemMeta meta=it.getItemMeta();
         String id=meta.getPersistentDataContainer().get(blueprintKey, PersistentDataType.STRING);
         if(id!=null)return get(id);
