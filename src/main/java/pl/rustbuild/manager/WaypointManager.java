@@ -41,6 +41,19 @@ public final class WaypointManager {
     private static final double HOLOGRAM_RANGE = 140.0D;
     private static final double HOLOGRAM_RANGE_SQ = HOLOGRAM_RANGE * HOLOGRAM_RANGE;
 
+    /*
+     * Vanilla locator bar rysuje waypoint tylko w zakresie +/-60 stopni kamery,
+     * a dla dystansu >=332 blokow zmienia ikonke na malutki 3x3 sprite.
+     *
+     * Dlatego na sam HUD wysylamy "proxy" 48 blokow od gracza, ale zawsze
+     * dokladnie w kierunku prawdziwego celu. Przy celu poza ekranem kat jest
+     * dociskany do krawedzi +/-55 stopni, wiec znacznik nie znika.
+     *
+     * 48 blokow wymusza najwiekszy vanilla sprite waypointu (default_0).
+     */
+    private static final double LOCATOR_PROXY_DISTANCE = 48.0D;
+    private static final double LOCATOR_EDGE_ANGLE = 55.0D;
+
     private static final int SAFE_COLOR = 0x55FF55;
     private static final int CUPBOARD_COLOR = 0xFFAA00;
 
@@ -58,7 +71,6 @@ public final class WaypointManager {
     private final Map<UUID, TextDisplay> cupboardHolograms = new HashMap<UUID, TextDisplay>();
 
     private BukkitTask task;
-    private int syncTick;
 
     /*
      * NMS tylko przez reflection, wiec projekt nadal kompiluje sie na samym paper-api.
@@ -85,7 +97,7 @@ public final class WaypointManager {
                 plugin,
                 this::tick,
                 1L,
-                10L
+                2L
         );
     }
 
@@ -105,7 +117,12 @@ public final class WaypointManager {
         cupboardTargets.put(playerId, centered);
 
         if (player.getWorld() == centered.getWorld()) {
-            sendTrack(player, cupboardWaypointId(playerId), centered, CUPBOARD_COLOR);
+            sendTrack(
+                    player,
+                    cupboardWaypointId(playerId),
+                    locatorDisplayTarget(player, centered),
+                    CUPBOARD_COLOR
+            );
             cupboardTracked.add(playerId);
         }
 
@@ -126,10 +143,6 @@ public final class WaypointManager {
     }
 
     private void tick() {
-        syncTick++;
-
-        boolean reassertPackets = syncTick % 4 == 0; // co ~2 sekundy
-
         Set<UUID> online = new HashSet<UUID>();
 
         for (Player player : Bukkit.getOnlinePlayers()) {
@@ -138,8 +151,8 @@ public final class WaypointManager {
 
             enableLocatorBar(player);
 
-            updateSafe(player, reassertPackets);
-            updateCupboard(player, reassertPackets);
+            updateSafe(player);
+            updateCupboard(player);
         }
 
         cleanupOffline(safeHolograms, online);
@@ -157,7 +170,7 @@ public final class WaypointManager {
         }
     }
 
-    private void updateSafe(Player player, boolean reassert) {
+    private void updateSafe(Player player) {
         Location target = safeTarget();
 
         if (target == null || player.getWorld() != target.getWorld()) {
@@ -171,17 +184,20 @@ public final class WaypointManager {
 
         UUID id = player.getUniqueId();
 
+        Location hudTarget = locatorDisplayTarget(player, target);
+
         if (!safeTracked.contains(id)) {
-            sendTrack(player, SAFE_WAYPOINT_ID, target, SAFE_COLOR);
+            sendTrack(player, SAFE_WAYPOINT_ID, hudTarget, SAFE_COLOR);
             safeTracked.add(id);
-        } else if (reassert) {
-            sendUpdate(player, SAFE_WAYPOINT_ID, target, SAFE_COLOR);
+        } else {
+            // Odswiezamy co 2 ticki, bo proxy marker zalezy od pozycji i kamery gracza.
+            sendUpdate(player, SAFE_WAYPOINT_ID, hudTarget, SAFE_COLOR);
         }
 
         updateSafeHologram(player, target);
     }
 
-    private void updateCupboard(Player player, boolean reassert) {
+    private void updateCupboard(Player player) {
         UUID id = player.getUniqueId();
         Location target = cupboardTargets.get(id);
 
@@ -221,11 +237,13 @@ public final class WaypointManager {
 
         UUID waypointId = cupboardWaypointId(id);
 
+        Location hudTarget = locatorDisplayTarget(player, target);
+
         if (!cupboardTracked.contains(id)) {
-            sendTrack(player, waypointId, target, CUPBOARD_COLOR);
+            sendTrack(player, waypointId, hudTarget, CUPBOARD_COLOR);
             cupboardTracked.add(id);
-        } else if (reassert) {
-            sendUpdate(player, waypointId, target, CUPBOARD_COLOR);
+        } else {
+            sendUpdate(player, waypointId, hudTarget, CUPBOARD_COLOR);
         }
 
         updateCupboardHologram(player, target);
@@ -258,6 +276,49 @@ public final class WaypointManager {
         return UUID.nameUUIDFromBytes(
                 ("rustmc:cupboard:" + playerId).getBytes(StandardCharsets.UTF_8)
         );
+    }
+
+    /**
+     * Robi punkt HUD blisko gracza, ale na tym samym kierunku co prawdziwy cel.
+     *
+     * Dzięki temu:
+     * - daleki waypoint nie zmniejsza sie do niemal niewidocznego 3x3,
+     * - marker jest widoczny nawet gdy prawdziwy cel jest tysiace blokow dalej,
+     * - gdy cel jest poza +/-60 stopni vanilla locator bara, marker zostaje
+     *   przypiety do lewej/prawej krawedzi zamiast znikac.
+     */
+    private Location locatorDisplayTarget(Player player, Location realTarget) {
+        Location from = player.getLocation();
+
+        double dx = realTarget.getX() - from.getX();
+        double dz = realTarget.getZ() - from.getZ();
+
+        double targetYaw = Math.toDegrees(Math.atan2(-dx, dz));
+        double relative = wrapDegrees(targetYaw - from.getYaw());
+        double clampedRelative = Math.max(
+                -LOCATOR_EDGE_ANGLE,
+                Math.min(LOCATOR_EDGE_ANGLE, relative)
+        );
+
+        double displayYaw = from.getYaw() + clampedRelative;
+        double radians = Math.toRadians(displayYaw);
+
+        double px = from.getX() - Math.sin(radians) * LOCATOR_PROXY_DISTANCE;
+        double pz = from.getZ() + Math.cos(radians) * LOCATOR_PROXY_DISTANCE;
+
+        return new Location(
+                player.getWorld(),
+                px,
+                from.getY() + 1.0D,
+                pz
+        );
+    }
+
+    private double wrapDegrees(double angle) {
+        angle %= 360.0D;
+        if (angle >= 180.0D) angle -= 360.0D;
+        if (angle < -180.0D) angle += 360.0D;
+        return angle;
     }
 
     // ---------------------------------------------------------------- packets
