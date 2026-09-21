@@ -50,6 +50,26 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     private final Map<String, Set<UUID>> authorized = new HashMap<String, Set<UUID>>();
     private final Map<String, String> cupboardNames = new HashMap<String, String>();
 
+    /*
+     * Upkeep jest bankiem CZASU, nie magazynem itemow:
+     * 1 diament = 30 minut, 16 diamentow = 8 godzin.
+     * Maksymalnie mozna nabic 40 godzin (1 dzien 16 godzin).
+     */
+    private static final long UPKEEP_PER_DIAMOND_MILLIS = 30L * 60L * 1000L;
+    private static final long MAX_UPKEEP_MILLIS = 40L * 60L * 60L * 1000L;
+    private static final int MAX_DEPOSIT_DIAMONDS = 16;
+
+    /*
+     * Decay:
+     * - baza pod Szafa bez upkeep: 1% max HP co 10 minut,
+     * - TWIG poza zasiegiem jakiejkolwiek Szafy: 5% max HP co 10 minut.
+     */
+    private static final long DECAY_PERIOD_TICKS = 20L * 60L * 10L;
+    private static final double NO_UPKEEP_DECAY_PERCENT = 1.0D;
+    private static final double OUTSIDE_TWIG_DECAY_PERCENT = 5.0D;
+
+    private final Map<String, Long> upkeepUntil = new HashMap<String, Long>();
+
     /** Chat input po kliknieciu "Zmien nazwe". AsyncChatEvent wymaga thread-safe mapy. */
     private final Map<UUID, String> pendingRename =
             new java.util.concurrent.ConcurrentHashMap<UUID, String>();
@@ -58,6 +78,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     private final Map<String, Long> raidUntil = new HashMap<String, Long>();
     private final Map<UUID, BossBar> territoryBars = new HashMap<UUID, BossBar>();
     private BukkitTask territoryHudTask;
+    private BukkitTask decayTask;
 
     public ToolCupboardManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
@@ -127,6 +148,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         cupboards.remove(k);
         authorized.remove(k);
         cupboardNames.remove(k);
+        upkeepUntil.remove(k);
         raidUntil.remove(k);
         pendingRename.values().removeIf(k::equals);
         save();
@@ -235,6 +257,24 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         return raidRemainingMillis(location) > 0L;
     }
 
+    /** Pozostaly czas upkeep konkretnej Szafy. */
+    public long upkeepRemainingMillis(Location location) {
+        String k = territoryKeyAt(location);
+        return k == null ? 0L : upkeepRemainingMillis(k);
+    }
+
+    private long upkeepRemainingMillis(String k) {
+        Long until = upkeepUntil.get(k);
+        if (until == null) return 0L;
+
+        long remaining = until - System.currentTimeMillis();
+        if (remaining <= 0L) {
+            upkeepUntil.remove(k);
+            return 0L;
+        }
+        return Math.min(MAX_UPKEEP_MILLIS, remaining);
+    }
+
     private boolean isAuthorizedForKey(Player player, String k) {
         Set<UUID> set = authorized.get(k);
         return set != null && set.contains(player.getUniqueId());
@@ -257,6 +297,61 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
                 updateTerritoryHud();
             }
         }, 10L, 10L);
+
+        if (decayTask == null) {
+            decayTask = Bukkit.getScheduler().runTaskTimer(
+                    plugin,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            runDecayPass();
+                        }
+                    },
+                    DECAY_PERIOD_TICKS,
+                    DECAY_PERIOD_TICKS
+            );
+        }
+    }
+
+    private void runDecayPass() {
+        boolean changed = false;
+
+        for (Structure structure : plugin.manager().structuresSnapshot()) {
+            World world = Bukkit.getWorld(structure.world);
+            if (world == null) continue;
+
+            Location center = new Location(
+                    world,
+                    structure.x + PieceType.SIZE / 2.0D,
+                    structure.y + 1.0D,
+                    structure.z + PieceType.SIZE / 2.0D
+            );
+
+            String territory = territoryKeyAt(center);
+            double percent;
+
+            if (territory != null) {
+                // Aktywny upkeep chroni cala baze w promieniu tej Szafy.
+                if (upkeepRemainingMillis(territory) > 0L) continue;
+                percent = NO_UPKEEP_DECAY_PERCENT;
+            } else {
+                // Poza TC decayuje tylko twig.
+                if (structure.tier != Tier.TWIG) continue;
+                percent = OUTSIDE_TWIG_DECAY_PERCENT;
+            }
+
+            int damage = Math.max(
+                    1,
+                    (int) Math.ceil(structure.maxHp * (percent / 100.0D))
+            );
+
+            plugin.manager().decay(structure, damage);
+            changed = true;
+        }
+
+        if (changed) {
+            plugin.manager().save();
+        }
     }
 
     private void updateTerritoryHud() {
@@ -342,6 +437,10 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         if (territoryHudTask != null) {
             territoryHudTask.cancel();
             territoryHudTask = null;
+        }
+        if (decayTask != null) {
+            decayTask.cancel();
+            decayTask = null;
         }
         for (BossBar bar : territoryBars.values()) bar.removeAll();
         territoryBars.clear();
@@ -495,6 +594,23 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         removeSelf.setItemMeta(removeSelfMeta);
         inv.setItem(46, removeSelf);
 
+        ItemStack upkeep = new ItemStack(Material.DIAMOND);
+        ItemMeta upkeepMeta = upkeep.getItemMeta();
+        long upkeepLeft = upkeepRemainingMillis(k);
+        upkeepMeta.setDisplayName(ChatColor.AQUA + "Upkeep");
+        upkeepMeta.setLore(Arrays.asList(
+                ChatColor.GRAY + "Pozostalo: " + upkeepColor(upkeepLeft) + formatUpkeep(upkeepLeft),
+                ChatColor.GRAY + "1 diament = " + ChatColor.WHITE + "30 min",
+                ChatColor.GRAY + "16 diamentow = " + ChatColor.WHITE + "8 godzin",
+                ChatColor.GRAY + "Maksimum: " + ChatColor.WHITE + "40 godzin",
+                "",
+                upkeepLeft >= MAX_UPKEEP_MILLIS - 60_000L
+                        ? ChatColor.GREEN + "Upkeep jest pelny"
+                        : ChatColor.YELLOW + "Kliknij, aby dodac do 16 diamentow"
+        ));
+        upkeep.setItemMeta(upkeepMeta);
+        inv.setItem(47, upkeep);
+
         ItemStack rename = new ItemStack(Material.NAME_TAG);
         ItemMeta renameMeta = rename.getItemMeta();
         renameMeta.setDisplayName(ChatColor.AQUA + "Zmien nazwe");
@@ -578,6 +694,56 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             p.closeInventory();
             p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.8F, 0.85F);
             p.sendMessage(ChatColor.YELLOW+"Usunales swoja autoryzacje z tej Szafy.");
+            return;
+        }
+        if(raw==47){
+            if(!set.contains(p.getUniqueId())){
+                p.sendMessage(ChatColor.RED+"Musisz byc autoryzowany w tej Szafie, aby dodac upkeep.");
+                return;
+            }
+
+            long current = upkeepRemainingMillis(k);
+            long freeMillis = MAX_UPKEEP_MILLIS - current;
+            if(freeMillis < UPKEEP_PER_DIAMOND_MILLIS){
+                p.sendMessage(ChatColor.GREEN+"Upkeep jest juz pelny (40 godzin).");
+                return;
+            }
+
+            int inventoryDiamonds = countMaterial(p, Material.DIAMOND);
+            if(inventoryDiamonds <= 0){
+                p.sendMessage(ChatColor.RED+"Potrzebujesz diamentow na upkeep.");
+                return;
+            }
+
+            int capDiamonds = (int)Math.min(
+                    Integer.MAX_VALUE,
+                    freeMillis / UPKEEP_PER_DIAMOND_MILLIS
+            );
+            int deposit = Math.min(
+                    MAX_DEPOSIT_DIAMONDS,
+                    Math.min(inventoryDiamonds, capDiamonds)
+            );
+
+            if(deposit <= 0){
+                p.sendMessage(ChatColor.GREEN+"Upkeep jest juz pelny (40 godzin).");
+                return;
+            }
+
+            removeMaterial(p, Material.DIAMOND, deposit);
+
+            long now = System.currentTimeMillis();
+            long base = Math.max(now, upkeepUntil.getOrDefault(k, now));
+            long newUntil = Math.min(
+                    now + MAX_UPKEEP_MILLIS,
+                    base + deposit * UPKEEP_PER_DIAMOND_MILLIS
+            );
+            upkeepUntil.put(k, newUntil);
+
+            save();
+            p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9F, 1.3F);
+            p.sendMessage(ChatColor.AQUA+"Upkeep: "+ChatColor.WHITE+deposit+"x Diament"
+                    +ChatColor.GRAY+" -> "+ChatColor.GREEN+formatUpkeep(upkeepRemainingMillis(k)));
+            refreshMenu(p,k);
             return;
         }
         if(raw==49){
@@ -677,6 +843,51 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
                 .replaceAll("\\s{2,}", " ");
     }
 
+    private int countMaterial(Player player, Material material) {
+        int total = 0;
+        for (ItemStack item : player.getInventory().getContents()) {
+            if (item != null && item.getType() == material) total += item.getAmount();
+        }
+        return total;
+    }
+
+    private void removeMaterial(Player player, Material material, int amount) {
+        ItemStack[] contents = player.getInventory().getContents();
+
+        for (int i = 0; i < contents.length && amount > 0; i++) {
+            ItemStack item = contents[i];
+            if (item == null || item.getType() != material) continue;
+
+            int take = Math.min(amount, item.getAmount());
+            int left = item.getAmount() - take;
+            amount -= take;
+
+            if (left <= 0) contents[i] = null;
+            else item.setAmount(left);
+        }
+
+        player.getInventory().setContents(contents);
+        player.updateInventory();
+    }
+
+    private ChatColor upkeepColor(long millis) {
+        if (millis <= 0L) return ChatColor.RED;
+        if (millis < 4L * 60L * 60L * 1000L) return ChatColor.YELLOW;
+        return ChatColor.GREEN;
+    }
+
+    private String formatUpkeep(long millis) {
+        if (millis <= 0L) return "BRAK - baza decayuje";
+
+        long totalMinutes = Math.max(1L, (millis + 59_999L) / 60_000L);
+        long hours = totalMinutes / 60L;
+        long minutes = totalMinutes % 60L;
+
+        if (hours <= 0L) return minutes + " min";
+        if (minutes == 0L) return hours + " h";
+        return hours + " h " + minutes + " min";
+    }
+
     @EventHandler(priority=EventPriority.HIGHEST)
     public void menuDrag(InventoryDragEvent e) {
         InventoryHolder holder = e.getView().getTopInventory().getHolder();
@@ -742,6 +953,8 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             Set<UUID> set=authorized.get(k); if(set!=null){List<String> ids=new ArrayList<String>(); for(UUID id:set)ids.add(id.toString()); yaml.set("authorized."+k,ids);}
             String customName = cupboardNames.get(k);
             if (customName != null && !customName.trim().isEmpty()) yaml.set("names."+k, customName);
+            Long upkeep = upkeepUntil.get(k);
+            if (upkeep != null && upkeep > System.currentTimeMillis()) yaml.set("upkeep."+k, upkeep);
         }
         try{plugin.getDataFolder().mkdirs();yaml.save(file());}catch(IOException ex){plugin.getLogger().warning("Nie udalo sie zapisac cupboards.yml: "+ex.getMessage());}
     }
@@ -754,6 +967,10 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
                 authorized.put(k,set);
                 String customName = yaml.getString("names."+k);
                 if (customName != null && !customName.trim().isEmpty()) cupboardNames.put(k, customName.trim());
+                long upkeep = yaml.getLong("upkeep."+k, 0L);
+                if (upkeep > System.currentTimeMillis()) {
+                    upkeepUntil.put(k, Math.min(upkeep, System.currentTimeMillis() + MAX_UPKEEP_MILLIS));
+                }
             } catch(Exception ignored){plugin.getLogger().warning("Pominieto uszkodzona Szafe: "+k);}
         }
     }

@@ -66,6 +66,15 @@ public final class BuildManager {
         return n;
     }
 
+    /** Kopia wszystkich struktur do bezpiecznych okresowych systemow typu decay. */
+    public List<Structure> structuresSnapshot() {
+        List<Structure> out = new ArrayList<Structure>();
+        for (List<Structure> list : byWorld.values()) {
+            out.addAll(list);
+        }
+        return out;
+    }
+
     public List<Structure> occupants(
             String world,
             int x,
@@ -725,6 +734,20 @@ public final class BuildManager {
             );
         }
 
+        return true;
+    }
+
+    /**
+     * Damage od decay. Celowo NIE odpala raidu, hit soundu ani efektu ataku.
+     * Zwraca true, gdy konstrukcja zostala zniszczona.
+     */
+    public boolean decay(Structure structure, int damage) {
+        if (structure == null || damage <= 0) return false;
+
+        structure.hp -= damage;
+        if (structure.hp > 0) return false;
+
+        remove(structure);
         return true;
     }
 

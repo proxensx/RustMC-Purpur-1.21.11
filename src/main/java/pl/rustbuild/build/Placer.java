@@ -1399,6 +1399,23 @@ public final class Placer {
         for (BlockSpec block :
                 pl.blocks) {
 
+            Location blockLocation = new Location(
+                    w,
+                    block.x + 0.5D,
+                    block.y + 0.5D,
+                    block.z + 0.5D
+            );
+
+            /*
+             * Podczas aktywnego raidu na terenie Szafy nie wolno stawiac
+             * zadnych struktur - rowniez osobom autoryzowanym/wlascicielowi.
+             */
+            if (plugin.cupboards().hasTerritory(blockLocation)
+                    && plugin.cupboards().isRaidActive(blockLocation)) {
+                pl.fail("Nie mozesz budowac na terenie Szafy podczas raidu.");
+                return;
+            }
+
             if (block.y < 1
                     || block.y
                     >= w.getMaxHeight()) {
