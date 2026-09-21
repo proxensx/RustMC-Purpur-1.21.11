@@ -733,24 +733,30 @@ public enum PieceType {
                     if (this == SUPPORT) {
 
                         /*
-                         * Podpora jak na referencji:
-                         * - dwa pionowe slupy LOG po bokach,
-                         * - pelna belka LOG u gory,
-                         * - dwa wewnetrzne wsporniki z materialu tieru,
-                         * - duzy otwarty przeswit po srodku.
+                         * Podpora 1:1 pod referencje ze screena:
+                         *
+                         *  [LOG][PELNY][PELNY][PELNY][LOG]
+                         *  [LOG][PELNY][    ][PELNY][LOG]
+                         *  [LOG][PELNY][    ][PELNY][LOG]
+                         *  [LOG][     DUZY OTWOR     ][LOG]
+                         *  [LOG][     DUZY OTWOR     ][LOG]
+                         *
+                         * Boczne slupy zostaja LOG-ami, a belka i dwa
+                         * wiszace wsporniki biora material aktualnego tieru.
+                         * Bez slabow - na screenie wsporniki sa pelnymi blokami.
                          */
                         if (i == 0 || i == SIZE - 1) {
                             for (int l = 0; l < HEIGHT; l++) {
                                 out.add(frame(t, wx, y + l, wz));
                             }
                         } else {
-                            // Gorna belka laczaca oba slupy.
-                            out.add(frame(t, wx, y + HEIGHT - 1, wz));
+                            // Pelna gorna belka miedzy slupami.
+                            out.add(full(t, wx, y + HEIGHT - 1, wz));
 
-                            // Rustowe "ramiona" podpory po obu stronach.
+                            // Dwa dwublokowe wsporniki wiszace z belki.
                             if (i == 1 || i == SIZE - 2) {
                                 out.add(full(t, wx, y + 2, wz));
-                                out.add(slab(t, wx, y + 3, wz));
+                                out.add(full(t, wx, y + 3, wz));
                             }
                         }
 

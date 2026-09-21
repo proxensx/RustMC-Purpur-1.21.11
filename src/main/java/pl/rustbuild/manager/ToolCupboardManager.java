@@ -395,9 +395,9 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
                         ChatColor.GOLD + "Wygasa za: "
                                 + ChatColor.YELLOW
                                 + (hostileUpkeep > 0L ? formatUpkeep(hostileUpkeep) : "TERAZ"),
-                        10,
-                        50,
-                        10
+                        8,
+                        42,
+                        8
                 );
             }
             long remaining = 0L;
@@ -419,10 +419,10 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
                  * bossbara nie da sie zrobic prawdziwej linijki pod spodem,
                  * wiec czas upkeep pokazujemy w tym samym pasku.
                  */
-                title = ChatColor.GOLD + "Znajdujesz sie na przyjaznym terenie"
+                title = ChatColor.GREEN + "Znajdujesz sie na przyjaznym terenie"
                         + ChatColor.DARK_GRAY + " | "
-                        + ChatColor.YELLOW + "Wygasa za: "
-                        + ChatColor.GOLD
+                        + ChatColor.GOLD + "Wygasa za: "
+                        + ChatColor.YELLOW
                         + (upkeepLeft > 0L ? formatUpkeep(upkeepLeft) : "TERAZ");
             } else {
                 title = ChatColor.RED + "Znajdujesz sie na terenie szafy: "
@@ -438,13 +438,13 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
 
             BossBar bar = territoryBars.get(player.getUniqueId());
             if (bar == null) {
-                bar = Bukkit.createBossBar(title, friendly ? BarColor.YELLOW : BarColor.RED, BarStyle.SOLID);
+                bar = Bukkit.createBossBar(title, friendly ? BarColor.GREEN : BarColor.RED, BarStyle.SOLID);
                 bar.addPlayer(player);
                 territoryBars.put(player.getUniqueId(), bar);
             }
 
             bar.setTitle(title);
-            bar.setColor(friendly ? BarColor.YELLOW : BarColor.RED);
+            bar.setColor(friendly ? BarColor.GREEN : BarColor.RED);
             bar.setStyle(BarStyle.SOLID);
             bar.setVisible(true);
             if (remaining > 0L) {
