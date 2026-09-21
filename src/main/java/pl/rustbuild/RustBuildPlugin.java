@@ -358,27 +358,72 @@ public final class RustBuildPlugin extends JavaPlugin {
             Location l = new Location(p.getWorld(), b.x, b.y, b.z);
             if (PreviewSafety.near(p.getLocation(), b.x, b.y, b.z)) continue;
 
-            Material preview = pl.valid ? Material.LIME_STAINED_GLASS : Material.RED_STAINED_GLASS;
+            Material preview;
+            if (!pl.valid) {
+                // Niepoprawny placement zawsze pokazujemy caly na czerwono.
+                preview = Material.RED_STAINED_GLASS;
+            } else if (isFunctionalPreviewBlock(pl, b)) {
+                // Funkcyjny srodek konstrukcji: podloga 3x3, drzwi/brama albo schody.
+                preview = Material.LIGHT_BLUE_STAINED_GLASS;
+            } else {
+                preview = Material.LIME_STAINED_GLASS;
+            }
 
             /*
-             * Wczesniej uzywalismy sendBlockChange(), przez co klient myslal,
-             * ze w tym miejscu naprawde stoi szklo. Przy LPM odtwarzal wtedy
-             * lokalny dzwiek tluczonego szkła mimo anulowania eventu na serwerze.
-             *
-             * BlockDisplay nie jest blokiem i nie ma hitboxa do kopania, wiec
-             * zachowujemy ten sam zielony/czerwony wyglad bez efektu niszczenia.
-             * Encja jest domyslnie ukryta i pokazujemy ja tylko wlascicielowi preview.
+             * BlockDisplay nie jest blokiem i nie ma hitboxa do kopania.
+             * Full-bright + brak cienia daje rowniejszy, czystszy podglad
+             * niezaleznie od pory dnia i oswietlenia terenu.
              */
             BlockDisplay display = p.getWorld().spawn(l, BlockDisplay.class, entity -> {
                 entity.setBlock(preview.createBlockData());
                 entity.setPersistent(false);
                 entity.setInvulnerable(true);
                 entity.setVisibleByDefault(false);
+                entity.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
+                entity.setShadowRadius(0.0F);
+                entity.setShadowStrength(0.0F);
             });
 
             p.showEntity(this, display);
             st.ghostDisplays.add(display);
             st.ghost.add(l);
+        }
+    }
+
+    /**
+     * W poprawnym preview niebieski kolor pokazuje czesc, z ktorej gracz
+     * faktycznie bedzie korzystal:
+     * - FOUNDATION / ROOF: wewnetrzne 3x3,
+     * - DOORWAY / GATEWAY: same drzwi albo brama,
+     * - STAIRS: cala geometria schodow,
+     * - FOUNDATION_STAIRS: tylko stopnie, bez bocznego obramowania.
+     *
+     * Sciany i pozostale elementy zostaja zielone.
+     */
+    private boolean isFunctionalPreviewBlock(Placement pl, BlockSpec b) {
+        switch (pl.type) {
+            case FOUNDATION:
+            case ROOF:
+                return b.y == pl.y
+                        && b.x > pl.x
+                        && b.x < pl.x + PieceType.SIZE - 1
+                        && b.z > pl.z
+                        && b.z < pl.z + PieceType.SIZE - 1;
+
+            case DOORWAY:
+                return b.mat == Material.IRON_DOOR;
+
+            case GATEWAY:
+                return b.mat == Material.OAK_FENCE_GATE;
+
+            case STAIRS:
+                return true;
+
+            case FOUNDATION_STAIRS:
+                return b.mat.name().endsWith("_STAIRS");
+
+            default:
+                return false;
         }
     }
 
