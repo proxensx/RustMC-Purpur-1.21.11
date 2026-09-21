@@ -881,14 +881,81 @@ public final class Placer {
             // NORMALNE SOCKETY
             // =================================================
 
-            if (!s.type.isSlab()) {
-                continue;
-            }
-
             java.util.List<Placement> candidates =
                     new java.util.ArrayList<Placement>();
 
-            if (t.isEdgePiece()) {
+            /*
+             * Pionowy socket: pelna sciana sama daje punkt snapa na kolejna
+             * sciane nad soba. To naprawia pietra, gdzie slab jest zasloniety.
+             */
+            if (t.isEdgePiece()
+                    && s.type.isFullWall()) {
+
+                candidates.add(
+                        new Placement(
+                                t,
+                                st.tier,
+                                wn,
+                                s.x,
+                                s.y + PieceType.ROOF_OFFSET,
+                                s.z,
+                                s.rot
+                        )
+                );
+            }
+
+            /*
+             * Dach/strop mozna tez snapnac bezposrednio z pelnej sciany.
+             */
+            if (t == PieceType.ROOF
+                    && s.type.isFullWall()) {
+
+                candidates.add(
+                        new Placement(
+                                t,
+                                st.tier,
+                                wn,
+                                s.x,
+                                s.y + PieceType.ROOF_OFFSET,
+                                s.z,
+                                s.rot
+                        )
+                );
+            }
+
+            if (t == PieceType.TRI_WALL
+                    && s.type == PieceType.TRI_WALL) {
+
+                candidates.add(
+                        new Placement(
+                                t,
+                                st.tier,
+                                wn,
+                                s.x,
+                                s.y + PieceType.ROOF_OFFSET,
+                                s.z,
+                                s.rot
+                        )
+                );
+            }
+
+            if (t == PieceType.TRI_ROOF
+                    && s.type == PieceType.TRI_WALL) {
+
+                candidates.add(
+                        new Placement(
+                                t,
+                                st.tier,
+                                wn,
+                                s.x,
+                                s.y + PieceType.ROOF_OFFSET,
+                                s.z,
+                                s.rot
+                        )
+                );
+            }
+
+            if (s.type.isSlab() && t.isEdgePiece()) {
 
                 for (int e :
                         s.type.isTriSlab()
@@ -916,7 +983,8 @@ public final class Placer {
                 }
 
             } else if (
-                    t == PieceType.TRI_WALL
+                    s.type.isSlab()
+                            && t == PieceType.TRI_WALL
                             && s.type.isTriSlab()) {
 
                 candidates.add(
@@ -932,13 +1000,14 @@ public final class Placer {
                 );
 
             } else if (
-                    (t == PieceType.ROOF
+                    s.type.isSlab()
+                            && ((t == PieceType.ROOF
                             && s.type.isSquareSlab())
 
                             ||
 
                             (t == PieceType.TRI_ROOF
-                                    && s.type.isTriSlab())) {
+                                    && s.type.isTriSlab()))) {
 
                 candidates.add(
                         new Placement(
@@ -954,7 +1023,8 @@ public final class Placer {
                 );
 
             } else if (
-                    t == PieceType.STAIRS
+                    s.type.isSlab()
+                            && t == PieceType.STAIRS
                             && s.type.isSquareSlab()) {
 
                 candidates.add(
@@ -1016,7 +1086,7 @@ public final class Placer {
                                 cx / count,
                                 cy / count,
                                 cz / count,
-                                hitDist
+                                hitDist + 4.0D
                         );
 
                 if (d < SOCKET_TOL) {
@@ -1255,15 +1325,18 @@ public final class Placer {
         if (pl.type.isWallLike()
                 && o.type.isSlab()) {
 
+            /*
+             * HALF_WALL tez moze dzielic dolna/gorna ramke ze slabem.
+             * Wczesniej isFullWall() blokowalo poprawny half-wall pod sufitem.
+             */
             return pl.y == o.y
 
                     ||
 
-                    (pl.type.isFullWall()
-                            && o.y
+                    o.y
                             == pl.y
                             + PieceType.HEIGHT
-                            - 1);
+                            - 1;
         }
 
         /*
@@ -1276,11 +1349,10 @@ public final class Placer {
 
                     ||
 
-                    (o.type.isFullWall()
-                            && pl.y
+                    pl.y
                             == o.y
                             + PieceType.HEIGHT
-                            - 1);
+                            - 1;
         }
 
         /*

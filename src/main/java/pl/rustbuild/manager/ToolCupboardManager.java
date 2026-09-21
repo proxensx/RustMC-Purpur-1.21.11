@@ -392,7 +392,18 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
 
             String title;
             if (friendly) {
-                title = ChatColor.GREEN + "Znajdujesz sie na przyjaznym terenie";
+                long upkeepLeft = upkeepRemainingMillis(k);
+
+                /*
+                 * Natywny BossBar ma tylko jedna linie tytulu. Bez drugiego
+                 * bossbara nie da sie zrobic prawdziwej linijki pod spodem,
+                 * wiec czas upkeep pokazujemy w tym samym pasku.
+                 */
+                title = ChatColor.GREEN + "Znajdujesz sie na przyjaznym terenie"
+                        + ChatColor.DARK_GRAY + " | "
+                        + ChatColor.AQUA + "Wygasa za: "
+                        + upkeepColor(upkeepLeft)
+                        + (upkeepLeft > 0L ? formatUpkeep(upkeepLeft) : "TERAZ");
             } else {
                 title = ChatColor.RED + "Znajdujesz sie na terenie szafy: "
                         + ChatColor.WHITE + ownerName(k);
@@ -416,9 +427,18 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             bar.setColor(friendly ? BarColor.GREEN : BarColor.RED);
             bar.setStyle(BarStyle.SOLID);
             bar.setVisible(true);
-            bar.setProgress(remaining > 0L
-                    ? Math.max(0.01D, Math.min(1.0D, remaining / (double) RAID_MILLIS))
-                    : 1.0D);
+            if (remaining > 0L) {
+                bar.setProgress(
+                        Math.max(0.01D, Math.min(1.0D, remaining / (double) RAID_MILLIS))
+                );
+            } else if (friendly) {
+                long upkeepLeft = upkeepRemainingMillis(k);
+                bar.setProgress(
+                        Math.max(0.01D, Math.min(1.0D, upkeepLeft / (double) MAX_UPKEEP_MILLIS))
+                );
+            } else {
+                bar.setProgress(1.0D);
+            }
         }
     }
 
@@ -605,8 +625,8 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
                 ChatColor.GRAY + "Maksimum: " + ChatColor.WHITE + "40 godzin",
                 "",
                 upkeepLeft >= MAX_UPKEEP_MILLIS - 60_000L
-                        ? ChatColor.GREEN + "Upkeep jest pelny"
-                        : ChatColor.YELLOW + "Kliknij, aby dodac do 16 diamentow"
+                        ? ChatColor.GREEN + "Szafa nie wymaga odnowienia"
+                        : ChatColor.YELLOW + "Kliknij, aby odnowic szafe"
         ));
         upkeep.setItemMeta(upkeepMeta);
         inv.setItem(47, upkeep);
@@ -705,7 +725,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             long current = upkeepRemainingMillis(k);
             long freeMillis = MAX_UPKEEP_MILLIS - current;
             if(freeMillis < UPKEEP_PER_DIAMOND_MILLIS){
-                p.sendMessage(ChatColor.GREEN+"Upkeep jest juz pelny (40 godzin).");
+                p.sendMessage(ChatColor.GREEN+"Szafa nie wymaga odnowienia.");
                 return;
             }
 
@@ -725,7 +745,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             );
 
             if(deposit <= 0){
-                p.sendMessage(ChatColor.GREEN+"Upkeep jest juz pelny (40 godzin).");
+                p.sendMessage(ChatColor.GREEN+"Szafa nie wymaga odnowienia.");
                 return;
             }
 
@@ -741,8 +761,12 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
 
             save();
             p.playSound(p.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.9F, 1.3F);
-            p.sendMessage(ChatColor.AQUA+"Upkeep: "+ChatColor.WHITE+deposit+"x Diament"
-                    +ChatColor.GRAY+" -> "+ChatColor.GREEN+formatUpkeep(upkeepRemainingMillis(k)));
+            long addedMillis = deposit * UPKEEP_PER_DIAMOND_MILLIS;
+            p.sendMessage(
+                    ChatColor.GREEN + "Odnowiles szafe o "
+                            + ChatColor.WHITE + formatDuration(addedMillis)
+                            + ChatColor.GRAY + " (" + deposit + " diamentow)"
+            );
             refreshMenu(p,k);
             return;
         }
@@ -878,7 +902,10 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
 
     private String formatUpkeep(long millis) {
         if (millis <= 0L) return "BRAK - baza decayuje";
+        return formatDuration(millis);
+    }
 
+    private String formatDuration(long millis) {
         long totalMinutes = Math.max(1L, (millis + 59_999L) / 60_000L);
         long hours = totalMinutes / 60L;
         long minutes = totalMinutes % 60L;
