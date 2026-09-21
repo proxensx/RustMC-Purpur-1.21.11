@@ -4,11 +4,27 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.World;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
@@ -16,6 +32,9 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import pl.rustbuild.RustBuildPlugin;
 
+import java.io.File;
+import java.io.IOException;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -24,35 +43,29 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Czytelne waypointy RustMC bez moda klienta.
+ * Prywatne waypointy RustMC bez moda klienta.
  *
- * Nie uzywamy juz vanilla locator bara - jego ikonka ma tylko 9x9 px i daleko
- * robi sie bardzo mala. Zamiast tego kazdy gracz dostaje prywatny TextDisplay,
- * ktory jest projektowany na linii wzroku do PRAWDZIWEGO celu.
- *
- * Przy dalekim celu marker siedzi stale ~24 bloki od kamery, ale dokladnie na
- * kierunku Szafy/Safe Zone. Daje to efekt normalnego HUD waypointu:
- * - zawsze czytelny niezaleznie czy cel jest 100 czy 10000 blokow dalej,
- * - nie pokazuje sie gdy gracz nie patrzy w jego strone,
- * - jest full-bright i widoczny przez teren,
- * - z bliska przechodzi na prawdziwa pozycje celu.
+ * Marker jest TextDisplayem projektowanym na linii wzroku do prawdziwego celu.
+ * Dzieki temu pozostaje duzy i czytelny przy dowolnym dystansie, ale pojawia
+ * sie tylko wtedy, gdy gracz rzeczywiscie patrzy w strone celu.
  */
-public final class WaypointManager {
+public final class WaypointManager implements Listener, CommandExecutor {
 
-    /** Odleglosc renderowanego markera od oczu dla dalekich celow. */
-    private static final double PROJECTION_DISTANCE = 24.0D;
+    private static final String MENU_TITLE = ChatColor.DARK_GRAY + "Waypointy";
 
-    /** Od tej odleglosci marker zaczyna stac fizycznie nad prawdziwym celem. */
-    private static final double REAL_TARGET_DISTANCE = 18.0D;
+    /** Daleki marker jest renderowany blisko kamery, ale na dokladnym kierunku celu. */
+    private static final double PROJECTION_DISTANCE = 28.0D;
 
-    /** Polowa kata widocznosci - waypoint pokazuje sie tylko gdy patrzymy w jego strone. */
-    private static final double VISIBLE_HALF_ANGLE_DEGREES = 42.0D;
+    /** Z bardzo bliska hologram przechodzi na prawdziwe koordynaty celu. */
+    private static final double REAL_TARGET_DISTANCE = 16.0D;
+
+    /** Waypoint jest widoczny tylko w centralnym polu patrzenia. */
+    private static final double VISIBLE_HALF_ANGLE_DEGREES = 38.0D;
     private static final double VISIBLE_DOT =
             Math.cos(Math.toRadians(VISIBLE_HALF_ANGLE_DEGREES));
 
-    /** Duzy, czytelny rozmiar HUD markera. */
-    private static final float FAR_SCALE = 2.35F;
-    private static final float NEAR_SCALE = 1.35F;
+    private static final float FAR_SCALE = 2.05F;
+    private static final float NEAR_SCALE = 1.30F;
 
     private final RustBuildPlugin plugin;
 
@@ -65,11 +78,15 @@ public final class WaypointManager {
     private final Map<UUID, TextDisplay> cupboardDisplays =
             new HashMap<UUID, TextDisplay>();
 
+    private final Map<UUID, Preferences> preferences =
+            new HashMap<UUID, Preferences>();
+
     private BukkitTask task;
     private Location cachedSafeTarget;
 
     public WaypointManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
+        loadPreferences();
     }
 
     public void start() {
@@ -77,13 +94,23 @@ public final class WaypointManager {
 
         cachedSafeTarget = createSafeTarget();
 
-        // Co 2 ticki = plynnie, ale bez spamowania 20 razy na sekunde.
+        // 2 ticki daja plynny HUD bez niepotrzebnego update'u co tick.
         task = Bukkit.getScheduler().runTaskTimer(
                 plugin,
                 this::tick,
                 1L,
                 2L
         );
+    }
+
+    // ---------------------------------------------------------------- public API
+
+    public boolean isSafeZoneEnabled(Player player) {
+        return prefs(player).safeZone;
+    }
+
+    public boolean isCupboardsEnabled(Player player) {
+        return prefs(player).cupboards;
     }
 
     public void setCupboardWaypoint(Player player, Location target) {
@@ -96,19 +123,179 @@ public final class WaypointManager {
 
         cupboardTargets.put(id, centered);
 
-        // Nowy cel = od razu przebuduj marker, zeby nie zostal w starej pozycji.
         removeDisplay(cupboardDisplays.remove(id));
-        updateCupboard(player);
+
+        if (isCupboardsEnabled(player)) {
+            updateCupboard(player);
+        }
     }
 
     public void clearCupboardWaypoint(Player player) {
         if (player == null) return;
 
         UUID id = player.getUniqueId();
-
         cupboardTargets.remove(id);
         removeDisplay(cupboardDisplays.remove(id));
     }
+
+    // ---------------------------------------------------------------- command / GUI
+
+    @Override
+    public boolean onCommand(
+            CommandSender sender,
+            Command command,
+            String label,
+            String[] args) {
+
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(ChatColor.RED + "Tej komendy moze uzyc tylko gracz.");
+            return true;
+        }
+
+        openSettings(player);
+        return true;
+    }
+
+    public void openSettings(Player player) {
+        WaypointMenuHolder holder = new WaypointMenuHolder();
+        Inventory inv = holder.getInventory();
+
+        ItemStack filler = new ItemStack(Material.BLACK_STAINED_GLASS_PANE);
+        ItemMeta fillerMeta = filler.getItemMeta();
+        fillerMeta.setDisplayName(" ");
+        filler.setItemMeta(fillerMeta);
+
+        for (int i = 0; i < inv.getSize(); i++) {
+            inv.setItem(i, filler);
+        }
+
+        boolean safe = isSafeZoneEnabled(player);
+        boolean cupboards = isCupboardsEnabled(player);
+
+        inv.setItem(
+                11,
+                toggleItem(
+                        Material.LODESTONE,
+                        ChatColor.GREEN + "Safe Zone",
+                        safe,
+                        ChatColor.GRAY + "Waypoint do centrum Safe Zone"
+                )
+        );
+
+        String selected = selectedCupboardName(player);
+        inv.setItem(
+                15,
+                toggleItem(
+                        Material.SPONGE,
+                        ChatColor.GOLD + "Szafy",
+                        cupboards,
+                        selected == null
+                                ? ChatColor.GRAY + "Brak wybranej Szafy"
+                                : ChatColor.GRAY + "Wybrana: " + ChatColor.WHITE + selected
+                )
+        );
+
+        ItemStack info = new ItemStack(Material.COMPASS);
+        ItemMeta infoMeta = info.getItemMeta();
+        infoMeta.setDisplayName(ChatColor.AQUA + "Ustawienia waypointow");
+        infoMeta.setLore(Arrays.asList(
+                ChatColor.GRAY + "Kliknij ikone, aby przelaczyc widocznosc.",
+                ChatColor.DARK_GRAY + "Cel Szafy wybierasz przez /szafy."
+        ));
+        info.setItemMeta(infoMeta);
+        inv.setItem(22, info);
+
+        player.openInventory(inv);
+    }
+
+    private ItemStack toggleItem(
+            Material material,
+            String title,
+            boolean enabled,
+            String extraLine) {
+
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+
+        meta.setDisplayName(title);
+        meta.setLore(Arrays.asList(
+                extraLine,
+                "",
+                ChatColor.GRAY + "Status: "
+                        + (enabled
+                        ? ChatColor.GREEN + "WLACZONY"
+                        : ChatColor.RED + "WYLACZONY"),
+                enabled
+                        ? ChatColor.YELLOW + "Kliknij, aby wylaczyc"
+                        : ChatColor.YELLOW + "Kliknij, aby wlaczyc"
+        ));
+
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void settingsClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+
+        Inventory top = event.getView().getTopInventory();
+        if (!(top.getHolder() instanceof WaypointMenuHolder)) return;
+
+        event.setCancelled(true);
+
+        int raw = event.getRawSlot();
+        if (raw < 0 || raw >= top.getSize()) return;
+
+        Preferences pref = prefs(player);
+
+        if (raw == 11) {
+            pref.safeZone = !pref.safeZone;
+
+            if (!pref.safeZone) {
+                removeDisplay(safeDisplays.remove(player.getUniqueId()));
+            } else {
+                updateSafeZone(player);
+            }
+
+            savePreferences();
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7F, pref.safeZone ? 1.35F : 0.9F);
+            openSettings(player);
+            return;
+        }
+
+        if (raw == 15) {
+            pref.cupboards = !pref.cupboards;
+
+            if (!pref.cupboards) {
+                removeDisplay(cupboardDisplays.remove(player.getUniqueId()));
+            } else {
+                updateCupboard(player);
+            }
+
+            savePreferences();
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7F, pref.cupboards ? 1.35F : 0.9F);
+            openSettings(player);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void settingsDrag(InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof WaypointMenuHolder) {
+            event.setCancelled(true);
+        }
+    }
+
+    private String selectedCupboardName(Player player) {
+        Location target = cupboardTargets.get(player.getUniqueId());
+        if (target == null) return null;
+
+        Location block = target.clone().subtract(0.0D, 1.35D, 0.0D);
+        if (!plugin.cupboards().isCupboard(block.getBlock())) return null;
+
+        return plugin.cupboards().cupboardDisplayName(block);
+    }
+
+    // ---------------------------------------------------------------- tick
 
     private void tick() {
         Set<UUID> online = new HashSet<UUID>();
@@ -129,23 +316,33 @@ public final class WaypointManager {
     // ---------------------------------------------------------------- Safe Zone
 
     private void updateSafeZone(Player player) {
+        UUID id = player.getUniqueId();
+
+        if (!isSafeZoneEnabled(player)) {
+            removeDisplay(safeDisplays.remove(id));
+            return;
+        }
+
         Location target = safeTarget();
 
         if (target == null || player.getWorld() != target.getWorld()) {
-            removeDisplay(safeDisplays.remove(player.getUniqueId()));
+            removeDisplay(safeDisplays.remove(id));
             return;
         }
 
         int distance = horizontalDistance(player.getLocation(), target);
 
-        Component text = Component.text("◆ SAFE ZONE", NamedTextColor.GREEN)
-                .decorate(TextDecoration.BOLD)
+        Component text = Component.text("◆ ", NamedTextColor.GREEN)
+                .append(
+                        Component.text("SAFE ZONE", NamedTextColor.GREEN)
+                                .decorate(TextDecoration.BOLD)
+                )
                 .append(Component.newline())
                 .append(
                         Component.text(
-                                distance + " blokow",
-                                NamedTextColor.WHITE
-                        ).decoration(TextDecoration.BOLD, false)
+                                "• " + distance + " blokow",
+                                NamedTextColor.GRAY
+                        )
                 );
 
         updateProjectedDisplay(
@@ -153,7 +350,7 @@ public final class WaypointManager {
                 safeDisplays,
                 target,
                 text,
-                0.45D
+                0.62D
         );
     }
 
@@ -200,6 +397,12 @@ public final class WaypointManager {
 
     private void updateCupboard(Player player) {
         UUID id = player.getUniqueId();
+
+        if (!isCupboardsEnabled(player)) {
+            removeDisplay(cupboardDisplays.remove(id));
+            return;
+        }
+
         Location target = cupboardTargets.get(id);
 
         if (target == null) {
@@ -207,7 +410,6 @@ public final class WaypointManager {
             return;
         }
 
-        // Target waypointu jest 1.35 bloku nad Szafa, wiec do walidacji schodzimy w dol.
         Location cupboardBlock = target.clone()
                 .subtract(0.0D, 1.35D, 0.0D);
 
@@ -218,7 +420,7 @@ public final class WaypointManager {
             removeDisplay(cupboardDisplays.remove(id));
 
             player.sendMessage(
-                    org.bukkit.ChatColor.RED
+                    ChatColor.RED
                             + "Waypoint Szafy usuniety - Szafa nie istnieje albo straciles autoryzacje."
             );
 
@@ -235,14 +437,26 @@ public final class WaypointManager {
                 target
         );
 
-        Component text = Component.text("◆ SZAFA", NamedTextColor.GOLD)
-                .decorate(TextDecoration.BOLD)
+        String cupboardName =
+                plugin.cupboards().cupboardDisplayName(cupboardBlock);
+
+        boolean defaultName = "Szafa".equalsIgnoreCase(cupboardName);
+        String mainTitle = defaultName ? "SZAFA" : cupboardName;
+        String subTitle = defaultName
+                ? "• " + distance + " blokow"
+                : "SZAFA  •  " + distance + " blokow";
+
+        Component text = Component.text("◆ ", NamedTextColor.GOLD)
+                .append(
+                        Component.text(mainTitle, NamedTextColor.YELLOW)
+                                .decorate(TextDecoration.BOLD)
+                )
                 .append(Component.newline())
                 .append(
                         Component.text(
-                                distance + " blokow",
-                                NamedTextColor.WHITE
-                        ).decoration(TextDecoration.BOLD, false)
+                                subTitle,
+                                NamedTextColor.GRAY
+                        )
                 );
 
         updateProjectedDisplay(
@@ -250,19 +464,12 @@ public final class WaypointManager {
                 cupboardDisplays,
                 target,
                 text,
-                -0.35D
+                -0.52D
         );
     }
 
     // ---------------------------------------------------------------- rendering
 
-    /**
-     * Renderuje waypoint jako duzy prywatny hologram na kierunku celu.
-     *
-     * Dla dalekiego celu fizyczny TextDisplay jest tylko 24 bloki od gracza,
-     * dlatego tracking/render distance nigdy go nie wycina. Mimo tego jego kat
-     * na ekranie jest identyczny jak prawdziwego celu.
-     */
     private void updateProjectedDisplay(
             Player player,
             Map<UUID, TextDisplay> displays,
@@ -270,6 +477,7 @@ public final class WaypointManager {
             Component text,
             double verticalScreenOffset) {
 
+        UUID id = player.getUniqueId();
         Location eye = player.getEyeLocation();
 
         Vector toTarget = target.toVector()
@@ -278,7 +486,7 @@ public final class WaypointManager {
         double realDistance = toTarget.length();
 
         if (realDistance < 0.001D) {
-            removeDisplay(displays.remove(player.getUniqueId()));
+            hideDisplay(player, displays.get(id));
             return;
         }
 
@@ -287,9 +495,9 @@ public final class WaypointManager {
 
         Vector look = eye.getDirection().normalize();
 
-        // Jak nie patrzysz w strone waypointu - nie zasypujemy ekranu markerami.
+        // Nie patrzysz w strone celu = waypoint znika, zamiast wisiec po bokach ekranu.
         if (look.dot(direction) < VISIBLE_DOT) {
-            removeDisplay(displays.remove(player.getUniqueId()));
+            hideDisplay(player, displays.get(id));
             return;
         }
 
@@ -298,18 +506,11 @@ public final class WaypointManager {
         Location renderLocation;
 
         if (near) {
-            // Z bliska waypoint stoi naprawde nad celem.
             renderLocation = target.clone();
         } else {
-            // Z daleka siedzi blisko gracza, ale na dokladnie tej samej linii do celu.
             renderLocation = eye.clone()
-                    .add(direction.multiply(PROJECTION_DISTANCE));
-
-            renderLocation.add(
-                    0.0D,
-                    verticalScreenOffset,
-                    0.0D
-            );
+                    .add(direction.multiply(PROJECTION_DISTANCE))
+                    .add(0.0D, verticalScreenOffset, 0.0D);
         }
 
         TextDisplay display = ensureDisplay(
@@ -321,17 +522,7 @@ public final class WaypointManager {
         if (display == null) return;
 
         display.text(text);
-
-        float scale = near
-                ? NEAR_SCALE
-                : FAR_SCALE;
-
-        applyScale(display, scale);
-
-        /*
-         * TeleportDuration robi plynne przesuwanie miedzy kolejnymi punktami
-         * projekcji. Nie ma juz skakania co kilka tickow.
-         */
+        applyScale(display, near ? NEAR_SCALE : FAR_SCALE);
         display.teleport(renderLocation);
 
         player.showEntity(plugin, display);
@@ -359,35 +550,26 @@ public final class WaypointManager {
                 display -> {
                     display.setPersistent(false);
                     display.setInvulnerable(true);
-
-                    // Marker jest absolutnie prywatny dla tego gracza.
                     display.setVisibleByDefault(false);
-
-                    // Zawsze przodem do kamery.
                     display.setBillboard(Display.Billboard.CENTER);
-
-                    // Czytelny w dzien/nocy i przez skaly/sciany.
                     display.setBrightness(
                             new Display.Brightness(15, 15)
                     );
                     display.setSeeThrough(true);
 
-                    // Cien + vanilla ciemne tlo daje czytelny napis na niebie i terenie.
+                    // Czystszy wyglad niz duzy czarny prostokat pod tekstem.
+                    display.setDefaultBackground(false);
                     display.setShadowed(true);
-                    display.setDefaultBackground(true);
 
                     display.setAlignment(
                             TextDisplay.TextAlignment.CENTER
                     );
 
-                    display.setLineWidth(200);
-
-                    // Marker jest tylko 24 bloki od gracza, ale dajemy spory zapas.
+                    display.setLineWidth(240);
                     display.setViewRange(8.0F);
                     display.setDisplayWidth(0.0F);
                     display.setDisplayHeight(0.0F);
 
-                    // Plynny ruch HUD waypointu.
                     display.setTeleportDuration(2);
                     display.setInterpolationDuration(2);
                 }
@@ -397,6 +579,12 @@ public final class WaypointManager {
         displays.put(id, created);
 
         return created;
+    }
+
+    private void hideDisplay(Player player, TextDisplay display) {
+        if (display != null && display.isValid()) {
+            player.hideEntity(plugin, display);
+        }
     }
 
     private void applyScale(TextDisplay display, float scale) {
@@ -410,7 +598,75 @@ public final class WaypointManager {
         );
     }
 
-    // ---------------------------------------------------------------- util
+    // ---------------------------------------------------------------- preferences
+
+    private Preferences prefs(Player player) {
+        return preferences.computeIfAbsent(
+                player.getUniqueId(),
+                id -> new Preferences()
+        );
+    }
+
+    private File preferencesFile() {
+        return new File(
+                plugin.getDataFolder(),
+                "waypoints.yml"
+        );
+    }
+
+    private void loadPreferences() {
+        File file = preferencesFile();
+        if (!file.exists()) return;
+
+        YamlConfiguration yaml =
+                YamlConfiguration.loadConfiguration(file);
+
+        org.bukkit.configuration.ConfigurationSection section =
+                yaml.getConfigurationSection("players");
+
+        if (section == null) return;
+
+        for (String rawId : section.getKeys(false)) {
+            try {
+                UUID id = UUID.fromString(rawId);
+
+                Preferences pref = new Preferences();
+                pref.safeZone = yaml.getBoolean(
+                        "players." + rawId + ".safe-zone",
+                        true
+                );
+                pref.cupboards = yaml.getBoolean(
+                        "players." + rawId + ".cupboards",
+                        true
+                );
+
+                preferences.put(id, pref);
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+    }
+
+    private void savePreferences() {
+        YamlConfiguration yaml = new YamlConfiguration();
+
+        for (Map.Entry<UUID, Preferences> entry : preferences.entrySet()) {
+            String base = "players." + entry.getKey();
+            yaml.set(base + ".safe-zone", entry.getValue().safeZone);
+            yaml.set(base + ".cupboards", entry.getValue().cupboards);
+        }
+
+        try {
+            plugin.getDataFolder().mkdirs();
+            yaml.save(preferencesFile());
+        } catch (IOException ex) {
+            plugin.getLogger().warning(
+                    "Nie udalo sie zapisac waypoints.yml: "
+                            + ex.getMessage()
+            );
+        }
+    }
+
+    // ---------------------------------------------------------------- util / close
 
     private int horizontalDistance(Location a, Location b) {
         return (int) Math.round(
@@ -459,10 +715,34 @@ public final class WaypointManager {
             removeDisplay(display);
         }
 
+        savePreferences();
+
         safeDisplays.clear();
         cupboardDisplays.clear();
         cupboardTargets.clear();
 
         cachedSafeTarget = null;
+    }
+
+    private static final class Preferences {
+        private boolean safeZone = true;
+        private boolean cupboards = true;
+    }
+
+    private static final class WaypointMenuHolder implements InventoryHolder {
+        private final Inventory inventory;
+
+        private WaypointMenuHolder() {
+            this.inventory = Bukkit.createInventory(
+                    this,
+                    27,
+                    MENU_TITLE
+            );
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
     }
 }

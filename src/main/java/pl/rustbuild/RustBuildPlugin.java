@@ -89,6 +89,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         // Lekki, per-player system waypointow. SAFE ZONE jest widoczny zawsze,
         // a waypoint Szafy gracz ustawia klikajac ja w /szafy.
         waypoints = new WaypointManager(this);
+        getServer().getPluginManager().registerEvents(waypoints, this);
         waypoints.start();
 
         blueprints = new BlueprintManager(this);
@@ -154,6 +155,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         runtimeCommands.register("ranking", Collections.<String>emptyList(), null, "Ranking PvP", ranking, ranking, true);
         runtimeCommands.register("kit", Arrays.asList("kits", "zestawy"), null, "Zestawy", kits, null, true);
         runtimeCommands.register("szafy", Arrays.asList("szafa"), null, "Lista autoryzowanych szaf", cupboards, null, true);
+        runtimeCommands.register("waypoint", Arrays.asList("waypoints"), null, "Ustawienia waypointow", waypoints, null, true);
 
         getServer().getPluginManager().registerEvents(new UnknownCommandListener(this), this);
         getServer().getPluginManager().registerEvents(new ServerCommandListener(this), this);

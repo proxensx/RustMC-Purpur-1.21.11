@@ -1,5 +1,7 @@
 package pl.rustbuild.manager;
 
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import pl.rustbuild.*;
 import pl.rustbuild.listener.*;
 import pl.rustbuild.manager.*;
@@ -46,6 +48,11 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     private final NamespacedKey waypointCupboardKey;
     private final Map<String, UUID> cupboards = new HashMap<String, UUID>();
     private final Map<String, Set<UUID>> authorized = new HashMap<String, Set<UUID>>();
+    private final Map<String, String> cupboardNames = new HashMap<String, String>();
+
+    /** Chat input po kliknieciu "Zmien nazwe". AsyncChatEvent wymaga thread-safe mapy. */
+    private final Map<UUID, String> pendingRename =
+            new java.util.concurrent.ConcurrentHashMap<UUID, String>();
 
     private static final long RAID_MILLIS = 60_000L;
     private final Map<String, Long> raidUntil = new HashMap<String, Long>();
@@ -119,7 +126,9 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         String k = key(block);
         cupboards.remove(k);
         authorized.remove(k);
+        cupboardNames.remove(k);
         raidUntil.remove(k);
+        pendingRename.values().removeIf(k::equals);
         save();
     }
 
@@ -132,6 +141,17 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     private boolean validCupboard(String k) {
         Location l = parse(k);
         return l != null && l.getBlock().getType() == Material.SPONGE && cupboards.containsKey(k);
+    }
+
+    /** Nazwa uzywana w GUI i waypointach. */
+    public String cupboardDisplayName(Location location) {
+        if (location == null || location.getWorld() == null) return "Szafa";
+        return cupboardDisplayName(key(location.getBlock()));
+    }
+
+    private String cupboardDisplayName(String k) {
+        String name = cupboardNames.get(k);
+        return name == null || name.trim().isEmpty() ? "Szafa" : name;
     }
 
     public boolean hasTerritory(Location location) {
@@ -315,6 +335,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     @EventHandler
     public void territoryQuit(PlayerQuitEvent event) {
         hideTerritoryBar(event.getPlayer());
+        pendingRename.remove(event.getPlayer().getUniqueId());
     }
 
     public void close() {
@@ -388,9 +409,12 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
 
             ItemStack item = new ItemStack(Material.SPONGE);
             ItemMeta meta = item.getItemMeta();
-            meta.setDisplayName(ChatColor.GOLD + "Szafa #" + (shown + 1));
+            String customName = cupboardDisplayName(k);
+            boolean named = !"Szafa".equals(customName);
+            meta.setDisplayName(ChatColor.GOLD + (named ? customName : "Szafa #" + (shown + 1)));
 
             List<String> lore = new ArrayList<String>();
+            if (named) lore.add(ChatColor.DARK_GRAY + "Szafa");
             lore.add(ChatColor.GRAY + "Wlasciciel: " + ChatColor.WHITE + ownerName(k));
             lore.add(ChatColor.GRAY + "Koordynaty: " + ChatColor.WHITE
                     + location.getBlockX() + ", " + location.getBlockY() + ", " + location.getBlockZ());
@@ -442,7 +466,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     public void openMenu(Player player, Block block) {
         if (!isCupboard(block)) return;
         String k=key(block);
-        CupboardMenuHolder holder = new CupboardMenuHolder(k);
+        CupboardMenuHolder holder = new CupboardMenuHolder(k, cupboardDisplayName(k));
         Inventory inv=holder.getInventory();
         ItemStack filler=new ItemStack(Material.BLACK_STAINED_GLASS_PANE); ItemMeta fm=filler.getItemMeta(); fm.setDisplayName(" "); filler.setItemMeta(fm);
         for(int i=0;i<54;i++) inv.setItem(i,filler);
@@ -460,6 +484,18 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             inv.setItem(slot++,skull);
         }
         ItemStack add=new ItemStack(Material.EMERALD); ItemMeta am=add.getItemMeta(); am.setDisplayName(ChatColor.GREEN+"Autoryzuj siebie"); am.setLore(Arrays.asList(ChatColor.GRAY+"Dodaje Cie do tej Szafy")); add.setItemMeta(am); inv.setItem(45,add);
+
+        ItemStack rename = new ItemStack(Material.NAME_TAG);
+        ItemMeta renameMeta = rename.getItemMeta();
+        renameMeta.setDisplayName(ChatColor.AQUA + "Zmien nazwe");
+        renameMeta.setLore(Arrays.asList(
+                ChatColor.GRAY + "Aktualna: " + ChatColor.WHITE + cupboardDisplayName(k),
+                ChatColor.YELLOW + "Kliknij i wpisz nowa nazwe na chacie",
+                ChatColor.DARK_GRAY + "Tylko wlasciciel Szafy"
+        ));
+        rename.setItemMeta(renameMeta);
+        inv.setItem(49, rename);
+
         ItemStack clear=new ItemStack(Material.REDSTONE_BLOCK); ItemMeta cm=clear.getItemMeta(); cm.setDisplayName(ChatColor.RED+"Wyczysc autoryzowanych"); cm.setLore(Arrays.asList(ChatColor.GRAY+"Usuwa wszystkich, takze wlasciciela")); clear.setItemMeta(cm); inv.setItem(53,clear);
         player.openInventory(inv);
     }
@@ -495,8 +531,13 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             plugin.waypoints().setCupboardWaypoint(p, target);
             p.closeInventory();
             p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.8F, 1.35F);
-            p.sendMessage(ChatColor.GOLD + "Waypoint Szafy ustawiony. "
-                    + ChatColor.GRAY + "Podazaj za zoltym znacznikiem.");
+
+            String selectedName = cupboardDisplayName(k);
+            p.sendMessage(ChatColor.GOLD + "Waypoint: " + ChatColor.YELLOW + selectedName
+                    + ChatColor.GRAY + " ustawiony."
+                    + (plugin.waypoints().isCupboardsEnabled(p)
+                    ? ""
+                    : ChatColor.DARK_GRAY + " Waypointy Szaf sa wylaczone w /waypoint."));
             return;
         }
         if (!(top.getHolder() instanceof CupboardMenuHolder holder)) return;
@@ -514,6 +555,18 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             if (set.add(p.getUniqueId())) p.sendMessage(ChatColor.GREEN+"Zostales autoryzowany w tej Szafie.");
             else p.sendMessage(ChatColor.YELLOW+"Juz jestes autoryzowany w tej Szafie.");
             save(); refreshMenu(p,k); return; }
+        if(raw==49){
+            if(owner==null || !p.getUniqueId().equals(owner)){
+                p.sendMessage(ChatColor.RED+"Tylko wlasciciel Szafy moze zmienic jej nazwe.");
+                return;
+            }
+            pendingRename.put(p.getUniqueId(), k);
+            p.closeInventory();
+            p.sendMessage(ChatColor.AQUA+"Wpisz na chacie nowa nazwe Szafy "
+                    +ChatColor.GRAY+"(1-24 znaki). "
+                    +ChatColor.YELLOW+"Wpisz 'anuluj', aby przerwac.");
+            return;
+        }
         if(raw==53){
             if(owner!=null && !p.getUniqueId().equals(owner)){p.sendMessage(ChatColor.RED+"Tylko wlasciciel Szafy moze wyczyscic liste."); return;}
             set.clear();
@@ -529,6 +582,74 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         if(owner!=null && !p.getUniqueId().equals(owner)){p.sendMessage(ChatColor.RED+"Tylko wlasciciel Szafy moze usuwac osoby."); return;}
         if(owner!=null && target.equals(owner)){p.sendMessage(ChatColor.RED+"Aby usunac wlasciciela, uzyj Wyczysc autoryzowanych."); return;}
         set.remove(target); save(); p.sendMessage(ChatColor.YELLOW+"Usunieto "+name+" z autoryzowanych."); refreshMenu(p,k);
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void renameChat(AsyncChatEvent event) {
+        Player player = event.getPlayer();
+        String k = pendingRename.get(player.getUniqueId());
+        if (k == null) return;
+
+        // Ta wiadomosc jest formularzem nazwy, nie normalnym chatem.
+        event.setCancelled(true);
+
+        String raw = PlainTextComponentSerializer.plainText()
+                .serialize(event.message())
+                .trim();
+
+        Bukkit.getScheduler().runTask(plugin, () -> finishRename(player, k, raw));
+    }
+
+    private void finishRename(Player player, String k, String raw) {
+        if (!player.isOnline()) {
+            pendingRename.remove(player.getUniqueId());
+            return;
+        }
+
+        String pending = pendingRename.get(player.getUniqueId());
+        if (pending == null || !pending.equals(k)) return;
+        pendingRename.remove(player.getUniqueId());
+
+        if ("anuluj".equalsIgnoreCase(raw) || "cancel".equalsIgnoreCase(raw)) {
+            player.sendMessage(ChatColor.YELLOW + "Zmiana nazwy Szafy anulowana.");
+            return;
+        }
+
+        if (!validCupboard(k)) {
+            player.sendMessage(ChatColor.RED + "Ta Szafa juz nie istnieje.");
+            return;
+        }
+
+        UUID owner = cupboards.get(k);
+        if (owner == null || !owner.equals(player.getUniqueId())) {
+            player.sendMessage(ChatColor.RED + "Nie jestes juz wlascicielem tej Szafy.");
+            return;
+        }
+
+        String name = sanitizeCupboardName(raw);
+        if (name.isEmpty()) {
+            player.sendMessage(ChatColor.RED + "Nazwa nie moze byc pusta.");
+            return;
+        }
+        if (name.length() > 24) {
+            player.sendMessage(ChatColor.RED + "Nazwa moze miec maksymalnie 24 znaki.");
+            return;
+        }
+
+        cupboardNames.put(k, name);
+        save();
+
+        player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.8F, 1.45F);
+        player.sendMessage(ChatColor.GREEN + "Nazwa Szafy ustawiona na: "
+                + ChatColor.GOLD + name);
+    }
+
+    private String sanitizeCupboardName(String input) {
+        if (input == null) return "";
+        return input.replace("§", "")
+                .replaceAll("[\\p{Cntrl}]", "")
+                .trim()
+                .replaceAll("\\s{2,}", " ");
     }
 
     @EventHandler(priority=EventPriority.HIGHEST)
@@ -567,9 +688,13 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         private final String cupboardKey;
         private final Inventory inventory;
 
-        private CupboardMenuHolder(String cupboardKey) {
+        private CupboardMenuHolder(String cupboardKey, String displayName) {
             this.cupboardKey = cupboardKey;
-            this.inventory = Bukkit.createInventory(this, 54, MENU_TITLE);
+            this.inventory = Bukkit.createInventory(
+                    this,
+                    54,
+                    ChatColor.DARK_GRAY + "Szafa - " + ChatColor.GOLD + displayName
+            );
         }
 
         @Override
@@ -590,6 +715,8 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         for(Map.Entry<String,UUID> entry:cupboards.entrySet()) {
             String k=entry.getKey(); yaml.set("cupboards."+k, entry.getValue()==null ? "NONE" : entry.getValue().toString());
             Set<UUID> set=authorized.get(k); if(set!=null){List<String> ids=new ArrayList<String>(); for(UUID id:set)ids.add(id.toString()); yaml.set("authorized."+k,ids);}
+            String customName = cupboardNames.get(k);
+            if (customName != null && !customName.trim().isEmpty()) yaml.set("names."+k, customName);
         }
         try{plugin.getDataFolder().mkdirs();yaml.save(file());}catch(IOException ex){plugin.getLogger().warning("Nie udalo sie zapisac cupboards.yml: "+ex.getMessage());}
     }
@@ -600,6 +727,8 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             try { String ownerRaw=section.getString(k); UUID owner=(ownerRaw==null || "NONE".equalsIgnoreCase(ownerRaw)) ? null : UUID.fromString(ownerRaw); cupboards.put(k,owner); Set<UUID> set=new LinkedHashSet<UUID>();
                 for(String raw:yaml.getStringList("authorized."+k)){try{set.add(UUID.fromString(raw));}catch(Exception ignored){}}
                 authorized.put(k,set);
+                String customName = yaml.getString("names."+k);
+                if (customName != null && !customName.trim().isEmpty()) cupboardNames.put(k, customName.trim());
             } catch(Exception ignored){plugin.getLogger().warning("Pominieto uszkodzona Szafe: "+k);}
         }
     }
