@@ -10,7 +10,9 @@ import org.bukkit.entity.Display;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.scheduler.BukkitTask;
-import org.bukkit.util.Vector;
+import org.bukkit.util.Transformation;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import pl.rustbuild.RustBuildPlugin;
 
 import java.util.HashMap;
@@ -23,13 +25,16 @@ import java.util.UUID;
 /**
  * Rustowe waypointy bez resource-packa/moda.
  *
- * Marker jest TextDisplayem trzymanym kilka blokow od gracza w kierunku celu,
- * dlatego pozostaje widoczny nawet wtedy, gdy prawdziwy cel jest tysiace blokow dalej.
- * Encje sa ukryte globalnie i pokazywane tylko konkretnemu graczowi.
+ * Encja TextDisplay pozostaje technicznie blisko gracza, zeby klient zawsze ja
+ * trackowal, ale jej transformacja przesuwa sam render dokladnie na wspolrzedne
+ * celu. Dzieki temu waypoint wizualnie stoi w miejscu Szafy / Safe Zone zamiast
+ * jechac razem z graczem.
  */
 public final class WaypointManager {
 
-    private static final double MARKER_DISTANCE = 11.0D;
+    private static final float MIN_SCALE = 0.85F;
+    private static final float MAX_SCALE = 140.0F;
+    private static final double SCALE_DISTANCE = 16.0D;
 
     private final RustBuildPlugin plugin;
     private final Map<UUID, Location> cupboardTargets = new HashMap<UUID, Location>();
@@ -50,7 +55,7 @@ public final class WaypointManager {
     public void setCupboardWaypoint(Player player, Location target) {
         if (player == null || target == null || target.getWorld() == null) return;
 
-        Location centered = target.getBlock().getLocation().add(0.5D, 0.5D, 0.5D);
+        Location centered = target.getBlock().getLocation().add(0.5D, 2.35D, 0.5D);
         cupboardTargets.put(player.getUniqueId(), centered);
         updateCupboard(player);
     }
@@ -85,8 +90,15 @@ public final class WaypointManager {
             return;
         }
 
-        double targetX = plugin.getConfig().getInt("safe-zone.center-x", 0) + 0.5D;
-        double targetZ = plugin.getConfig().getInt("safe-zone.center-z", 0) + 0.5D;
+        int centerX = plugin.getConfig().getInt("safe-zone.center-x", 0);
+        int centerZ = plugin.getConfig().getInt("safe-zone.center-z", 0);
+
+        double targetX = centerX + 0.5D;
+        double targetZ = centerZ + 0.5D;
+        // Marker stoi realnie nad srodkiem Outpostu, a nie na wysokosci gracza.
+        double targetY = targetWorld.getHighestBlockYAt(centerX, centerZ) + 5.0D;
+
+        Location target = new Location(targetWorld, targetX, targetY, targetZ);
         int distance = horizontalDistance(player.getLocation(), targetX, targetZ);
 
         Component text = Component.text("◆ SAFE ZONE", NamedTextColor.GREEN)
@@ -95,11 +107,11 @@ public final class WaypointManager {
                 .append(Component.text(distance + " blokow", NamedTextColor.WHITE)
                         .decoration(TextDecoration.BOLD, false));
 
-        TextDisplay display = ensureDisplay(player, safeDisplays, true);
+        TextDisplay display = ensureDisplay(player, safeDisplays);
         if (display == null) return;
 
         display.text(text);
-        display.teleport(markerLocation(player, targetX, targetZ, 2.0D));
+        anchorVisualAt(player, display, target);
     }
 
     private void updateCupboard(Player player) {
@@ -111,11 +123,15 @@ public final class WaypointManager {
             return;
         }
 
-        if (!plugin.cupboards().isCupboard(target.getBlock())
-                || !plugin.cupboards().isAuthorizedAtCupboard(player, target)) {
+        // Sprawdzamy blok Szafy ponizej hologramu (target jest +2.35 Y).
+        Location cupboardBlock = target.clone().subtract(0.0D, 2.35D, 0.0D);
+
+        if (!plugin.cupboards().isCupboard(cupboardBlock.getBlock())
+                || !plugin.cupboards().isAuthorizedAtCupboard(player, cupboardBlock)) {
             cupboardTargets.remove(id);
             removeDisplay(cupboardDisplays.remove(id));
-            player.sendMessage(org.bukkit.ChatColor.RED + "Waypoint Szafy usuniety - Szafa nie istnieje albo straciles autoryzacje.");
+            player.sendMessage(org.bukkit.ChatColor.RED
+                    + "Waypoint Szafy usuniety - Szafa nie istnieje albo straciles autoryzacje.");
             return;
         }
 
@@ -124,9 +140,7 @@ public final class WaypointManager {
             return;
         }
 
-        double targetX = target.getX();
-        double targetZ = target.getZ();
-        int distance = horizontalDistance(player.getLocation(), targetX, targetZ);
+        int distance = horizontalDistance(player.getLocation(), target.getX(), target.getZ());
 
         Component text = Component.text("◆ SZAFA", NamedTextColor.GOLD)
                 .decorate(TextDecoration.BOLD)
@@ -134,17 +148,49 @@ public final class WaypointManager {
                 .append(Component.text(distance + " blokow", NamedTextColor.WHITE)
                         .decoration(TextDecoration.BOLD, false));
 
-        TextDisplay display = ensureDisplay(player, cupboardDisplays, false);
+        TextDisplay display = ensureDisplay(player, cupboardDisplays);
         if (display == null) return;
 
         display.text(text);
-        display.teleport(markerLocation(player, targetX, targetZ, 0.65D));
+        anchorVisualAt(player, display, target);
+    }
+
+    /**
+     * Sama encja siedzi przy graczu (wiec jest zawsze trackowana), ale render
+     * przesuwamy transformacja na prawdziwe wspolrzedne celu.
+     *
+     * Skala rosnie z odlegloscia, zeby napis nie robil sie mikroskopijny przy
+     * dalekim waypointcie. Wizualny punkt nadal pozostaje caly czas w tym samym
+     * miejscu swiata.
+     */
+    private void anchorVisualAt(Player player, TextDisplay display, Location target) {
+        Location base = player.getEyeLocation();
+
+        // Encja bazowa jedzie z graczem tylko technicznie. Jej render nie jedzie,
+        // bo ponizszy translation kompensuje caly ruch do stalego targetu.
+        display.teleport(base);
+
+        double dx = target.getX() - base.getX();
+        double dy = target.getY() - base.getY();
+        double dz = target.getZ() - base.getZ();
+        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+        float scale = (float) Math.max(
+                MIN_SCALE,
+                Math.min(MAX_SCALE, distance / SCALE_DISTANCE)
+        );
+
+        display.setTransformation(new Transformation(
+                new Vector3f((float) dx, (float) dy, (float) dz),
+                new Quaternionf(),
+                new Vector3f(scale, scale, scale),
+                new Quaternionf()
+        ));
     }
 
     private TextDisplay ensureDisplay(
             Player player,
-            Map<UUID, TextDisplay> map,
-            boolean safeZone) {
+            Map<UUID, TextDisplay> map) {
 
         UUID id = player.getUniqueId();
         TextDisplay current = map.get(id);
@@ -157,50 +203,33 @@ public final class WaypointManager {
 
         removeDisplay(current);
 
-        Location spawn = player.getEyeLocation().add(0.0D, safeZone ? 2.0D : 0.65D, 0.0D);
-        TextDisplay created = player.getWorld().spawn(spawn, TextDisplay.class, display -> {
-            display.setPersistent(false);
-            display.setInvulnerable(true);
-            display.setVisibleByDefault(false);
-            display.setBillboard(Display.Billboard.CENTER);
-            display.setBrightness(new Display.Brightness(15, 15));
-            display.setSeeThrough(true);
-            display.setShadowed(true);
-            display.setDefaultBackground(false);
-            display.setAlignment(TextDisplay.TextAlignment.CENTER);
-        });
+        TextDisplay created = player.getWorld().spawn(
+                player.getEyeLocation(),
+                TextDisplay.class,
+                display -> {
+                    display.setPersistent(false);
+                    display.setInvulnerable(true);
+                    display.setVisibleByDefault(false);
+                    display.setBillboard(Display.Billboard.CENTER);
+                    display.setBrightness(new Display.Brightness(15, 15));
+                    display.setSeeThrough(true);
+                    display.setShadowed(true);
+                    display.setDefaultBackground(false);
+                    display.setAlignment(TextDisplay.TextAlignment.CENTER);
+
+                    // Base entity jest zawsze przy graczu, wiec ten range jest
+                    // tylko zapasem i nie zalezy od dystansu do faktycznego celu.
+                    display.setViewRange(16.0F);
+                    display.setDisplayWidth(0.0F);
+                    display.setDisplayHeight(0.0F);
+                    display.setTeleportDuration(0);
+                    display.setInterpolationDuration(0);
+                }
+        );
 
         player.showEntity(plugin, created);
         map.put(id, created);
         return created;
-    }
-
-    private Location markerLocation(
-            Player player,
-            double targetX,
-            double targetZ,
-            double yOffset) {
-
-        Location eye = player.getEyeLocation();
-
-        double dx = targetX - eye.getX();
-        double dz = targetZ - eye.getZ();
-        double length = Math.hypot(dx, dz);
-
-        if (length < 0.001D) {
-            return eye.clone().add(0.0D, yOffset, 0.0D);
-        }
-
-        double distance = Math.min(MARKER_DISTANCE, Math.max(2.0D, length));
-        double nx = dx / length;
-        double nz = dz / length;
-
-        return new Location(
-                player.getWorld(),
-                eye.getX() + nx * distance,
-                eye.getY() + yOffset,
-                eye.getZ() + nz * distance
-        );
     }
 
     private int horizontalDistance(Location from, double targetX, double targetZ) {
