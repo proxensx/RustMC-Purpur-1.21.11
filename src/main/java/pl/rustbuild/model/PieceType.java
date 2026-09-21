@@ -431,6 +431,47 @@ public enum PieceType {
         );
     }
 
+    /**
+     * Schodek wspornika Podpory.
+     *
+     * Lewa i prawa strona sa lustrzane i zawsze patrza DO SRODKA otworu:
+     * - wall rot 0/2 biegnie po X: lewy EAST, prawy WEST,
+     * - wall rot 1/3 biegnie po Z: lewy SOUTH, prawy NORTH.
+     *
+     * Gorny schodek jest upside-down, dolny normalny. Daje to dokladnie
+     * taki nawias/wspornik jak na referencyjnym screenie.
+     */
+    private static BlockSpec supportStair(
+            Tier t,
+            int x,
+            int y,
+            int z,
+            int wallRot,
+            boolean left,
+            boolean topHalf) {
+
+        BlockSpec base = stair(t, x, y, z, 0);
+
+        byte facing;
+        if ((wallRot & 1) == 0) {
+            facing = (byte) (left ? 0 : 1); // EAST / WEST
+        } else {
+            facing = (byte) (left ? 2 : 3); // SOUTH / NORTH
+        }
+
+        if (topHalf) {
+            facing = (byte) (facing | 0x4);
+        }
+
+        return new BlockSpec(
+                x,
+                y,
+                z,
+                base.mat,
+                facing
+        );
+    }
+
     /*
      * =========================================================
      * GENEROWANIE KONSTRUKCJI
@@ -733,17 +774,16 @@ public enum PieceType {
                     if (this == SUPPORT) {
 
                         /*
-                         * Podpora 1:1 pod referencje ze screena:
+                         * Podpora 1:1 jak na screenie:
+                         * - dwa pionowe slupy LOG po bokach,
+                         * - pelna belka u gory,
+                         * - po LEWEJ dwa schody skierowane do srodka,
+                         * - po PRAWEJ dwa lustrzane schody skierowane do srodka,
+                         * - dolny schodek normalny, gorny upside-down.
                          *
-                         *  [LOG][PELNY][PELNY][PELNY][LOG]
-                         *  [LOG][PELNY][    ][PELNY][LOG]
-                         *  [LOG][PELNY][    ][PELNY][LOG]
-                         *  [LOG][     DUZY OTWOR     ][LOG]
-                         *  [LOG][     DUZY OTWOR     ][LOG]
-                         *
-                         * Boczne slupy zostaja LOG-ami, a belka i dwa
-                         * wiszace wsporniki biora material aktualnego tieru.
-                         * Bez slabow - na screenie wsporniki sa pelnymi blokami.
+                         * Same schody sa normalnymi blokami konstrukcji, wiec
+                         * bicie/kopanie SCHODOW zadaje damage calej Podporze.
+                         * LOG-i dalej sa tylko rama i nie przekazuja damage.
                          */
                         if (i == 0 || i == SIZE - 1) {
                             for (int l = 0; l < HEIGHT; l++) {
@@ -753,10 +793,48 @@ public enum PieceType {
                             // Pelna gorna belka miedzy slupami.
                             out.add(full(t, wx, y + HEIGHT - 1, wz));
 
-                            // Dwa dwublokowe wsporniki wiszace z belki.
-                            if (i == 1 || i == SIZE - 2) {
-                                out.add(full(t, wx, y + 2, wz));
-                                out.add(full(t, wx, y + 3, wz));
+                            if (i == 1) {
+                                out.add(
+                                        supportStair(
+                                                t,
+                                                wx,
+                                                y + 2,
+                                                wz,
+                                                rot,
+                                                true,
+                                                false)
+                                );
+                                out.add(
+                                        supportStair(
+                                                t,
+                                                wx,
+                                                y + 3,
+                                                wz,
+                                                rot,
+                                                true,
+                                                true)
+                                );
+                            } else if (i == SIZE - 2) {
+                                out.add(
+                                        supportStair(
+                                                t,
+                                                wx,
+                                                y + 2,
+                                                wz,
+                                                rot,
+                                                false,
+                                                false)
+                                );
+                                out.add(
+                                        supportStair(
+                                                t,
+                                                wx,
+                                                y + 3,
+                                                wz,
+                                                rot,
+                                                false,
+                                                true)
+                                );
                             }
                         }
 
