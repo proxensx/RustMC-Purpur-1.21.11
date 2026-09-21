@@ -1396,11 +1396,17 @@ public final class Placer {
         // =====================================================
 
         /*
-         * Zwykle fundamenty sa teraz pilnowane przez dokladna regule
-         * isSquareSlab() w canShare(): legalny jest tylko snap STEP=4.
-         * Nie robimy drugiego, globalnego footprint checka - blokowal on
-         * poprawne fundamenty przy normalnym laczeniu na wspolnej ramie.
+         * Zwykle fundamenty na TYM SAMYM poziomie nadal lacza sie normalnie
+         * przez STEP=4. Ale fundamentu nie wolno polozyc NAD / POD innym
+         * fundamentem, jesli ich footprinty 5x5 przecinaja sie w X/Z.
+         * To blokuje stackowanie fundamentu na fundamencie ze screena.
          */
+        if (t == PieceType.FOUNDATION
+                && overlapsFoundationOnDifferentLevel(pl)) {
+            pl.fail("Nie mozesz stawiac fundamentu na innym fundamencie.");
+            return;
+        }
+
         for (BlockSpec b :
                 pl.blocks) {
 
@@ -1592,6 +1598,49 @@ public final class Placer {
                     && s.y == pl.y
                     && s.z == pl.z) {
 
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Blokuje fundament nad/pod innym fundamentem przy nakladajacym sie
+     * footprintcie X/Z. Same-level snap pozostaje legalny.
+     */
+    private boolean overlapsFoundationOnDifferentLevel(Placement pl) {
+        if (pl == null || pl.type != PieceType.FOUNDATION) return false;
+
+        int aMinX = pl.x;
+        int aMaxX = pl.x + PieceType.SIZE - 1;
+        int aMinZ = pl.z;
+        int aMaxZ = pl.z + PieceType.SIZE - 1;
+
+        for (Structure s : bm.near(
+                pl.world,
+                pl.x + PieceType.SIZE / 2.0D,
+                pl.z + PieceType.SIZE / 2.0D,
+                PieceType.SIZE * 3.0D)) {
+
+            if (s.type != PieceType.FOUNDATION || s.y == pl.y) continue;
+
+            int bMinX = s.x;
+            int bMaxX = s.x + PieceType.SIZE - 1;
+            int bMinZ = s.z;
+            int bMaxZ = s.z + PieceType.SIZE - 1;
+
+            int overlapX =
+                    Math.min(aMaxX, bMaxX)
+                            - Math.max(aMinX, bMinX)
+                            + 1;
+
+            int overlapZ =
+                    Math.min(aMaxZ, bMaxZ)
+                            - Math.max(aMinZ, bMinZ)
+                            + 1;
+
+            if (overlapX > 0 && overlapZ > 0) {
                 return true;
             }
         }

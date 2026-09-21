@@ -205,8 +205,8 @@ public final class CraftingManager {
         ironSword = simple("Zelazny Miecz", Material.IRON_SWORD, Material.IRON_INGOT, 2, 70);
         diamondSword = simple("Diamentowy Miecz", Material.DIAMOND_SWORD, Material.DIAMOND, 2, 110);
         bow = simple("Luk", Material.BOW, Material.OAK_LOG, 10, 80);
-        arrows = new CraftRecipe("Strzaly x8", Material.ARROW, Material.IRON_INGOT, 1, 40, new ItemFactory() {
-            public ItemStack create() { return new ItemStack(Material.ARROW, 8); }
+        arrows = new CraftRecipe("Strzala", Material.ARROW, Material.IRON_INGOT, 1, 40, new ItemFactory() {
+            public ItemStack create() { return new ItemStack(Material.ARROW, 1); }
         });
 
         goldenApple = new CraftRecipe(

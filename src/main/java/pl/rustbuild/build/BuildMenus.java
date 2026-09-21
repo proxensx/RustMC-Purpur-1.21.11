@@ -69,11 +69,14 @@ public final class BuildMenus {
             putPiece(inv, 20, PieceType.STAIRS, Material.OAK_STAIRS);
             putPiece(inv, 22, PieceType.FOUNDATION_STAIRS, Material.OAK_STAIRS);
         } else if (WALLS_TITLE.equals(title)) {
-            putPiece(inv, 19, PieceType.WALL, Material.OAK_PLANKS);
-            putPiece(inv, 21, PieceType.DOORWAY, Material.OAK_DOOR);
-            putPiece(inv, 22, PieceType.GATEWAY, Material.OAK_FENCE_GATE);
-            putPiece(inv, 23, PieceType.WINDOW, Material.GLASS);
-            putPiece(inv, 25, PieceType.TRI_WALL, Material.NETHER_BRICK);
+            // Dwa schludne rzedy: typy scian u gory, przejscia/specjalne nizej.
+            putPiece(inv, 20, PieceType.WALL, Material.OAK_PLANKS);
+            putPiece(inv, 22, PieceType.WINDOW, Material.GLASS);
+            putPiece(inv, 24, PieceType.TRIPLE_WINDOW, Material.GLASS_PANE);
+
+            putPiece(inv, 29, PieceType.DOORWAY, Material.OAK_DOOR);
+            putPiece(inv, 31, PieceType.GATEWAY, Material.OAK_FENCE_GATE);
+            putPiece(inv, 33, PieceType.TRI_WALL, Material.NETHER_BRICK);
         } else if (FOUNDATIONS_TITLE.equals(title)) {
             putPiece(inv, 21, PieceType.FOUNDATION, Material.BRICK);
             putPiece(inv, 23, PieceType.TRI_FOUNDATION, Material.SANDSTONE);
@@ -278,11 +281,12 @@ public final class BuildMenus {
             if (slot == 20) return PieceType.STAIRS;
             if (slot == 22) return PieceType.FOUNDATION_STAIRS;
         } else if (WALLS_TITLE.equals(title)) {
-            if (slot == 19) return PieceType.WALL;
-            if (slot == 21) return PieceType.DOORWAY;
-            if (slot == 22) return PieceType.GATEWAY;
-            if (slot == 23) return PieceType.WINDOW;
-            if (slot == 25) return PieceType.TRI_WALL;
+            if (slot == 20) return PieceType.WALL;
+            if (slot == 22) return PieceType.WINDOW;
+            if (slot == 24) return PieceType.TRIPLE_WINDOW;
+            if (slot == 29) return PieceType.DOORWAY;
+            if (slot == 31) return PieceType.GATEWAY;
+            if (slot == 33) return PieceType.TRI_WALL;
         } else if (FOUNDATIONS_TITLE.equals(title)) {
             if (slot == 21) return PieceType.FOUNDATION;
             if (slot == 23) return PieceType.TRI_FOUNDATION;

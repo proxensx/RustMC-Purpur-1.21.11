@@ -171,7 +171,8 @@ public final class BuildManager {
                 && spec.mat == Material.IRON_DOOR)
                 || (structure.type == PieceType.GATEWAY
                 && spec.mat == Material.OAK_FENCE_GATE)
-                || (structure.type == PieceType.WINDOW
+                || ((structure.type == PieceType.WINDOW
+                || structure.type == PieceType.TRIPLE_WINDOW)
                 && (spec.mat == Material.GLASS
                 || spec.mat == Material.GLASS_PANE))) {
 

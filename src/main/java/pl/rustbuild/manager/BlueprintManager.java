@@ -41,7 +41,7 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
         add("iron_sword", "Zelazny Miecz", Material.IRON_SWORD, 12.0);
         add("diamond_sword", "Diamentowy Miecz", Material.DIAMOND_SWORD, 2.0);
         add("bow", "Luk", Material.BOW, 10.0);
-        add("arrows", "Strzaly x8", Material.ARROW, 12.0);
+        add("arrows", "Strzala", Material.ARROW, 12.0);
         add("iron_helmet", "Zelazny Helm", Material.IRON_HELMET, 5.0);
         add("iron_chestplate", "Zelazny Napiersnik", Material.IRON_CHESTPLATE, 5.0);
         add("iron_leggings", "Zelazne Spodnie", Material.IRON_LEGGINGS, 5.0);

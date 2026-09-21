@@ -21,6 +21,7 @@ public enum PieceType {
     DOORWAY("Doorway", 5, 0.6),
     GATEWAY("Przejscie plotkowe", 5, 0.6),
     WINDOW("Sciana z oknem", 5, 0.6),
+    TRIPLE_WINDOW("Sciana z potrojnym oknem", 6, 0.7),
     ROOF("Dach", 5, 0.8),
     STAIRS("Schody", 5, 0.8),
     FOUNDATION_STAIRS("Schody fundamentowe", 5, 0.7),
@@ -75,7 +76,8 @@ public enum PieceType {
                 || this == HALF_WALL
                 || this == DOORWAY
                 || this == GATEWAY
-                || this == WINDOW;
+                || this == WINDOW
+                || this == TRIPLE_WINDOW;
     }
 
     public boolean isWallLike() {
@@ -88,6 +90,7 @@ public enum PieceType {
                 || this == DOORWAY
                 || this == GATEWAY
                 || this == WINDOW
+                || this == TRIPLE_WINDOW
                 || this == TRI_WALL;
     }
 
@@ -695,6 +698,7 @@ public enum PieceType {
             case DOORWAY:
             case GATEWAY:
             case WINDOW:
+            case TRIPLE_WINDOW:
 
                 for (int i = 0;
                      i < SIZE;
@@ -859,17 +863,12 @@ public enum PieceType {
                          * WINDOW
                          * =========================================
                          */
-                    } else {
+                    } else if (this == WINDOW) {
 
                         /*
-                         * Sciana z oknem jak na referencji:
-                         * - zewnetrzna rama 5x5 z LOG,
-                         * - srodek 3x3 z materialu aktualnego tieru,
-                         * - pojedyncze szklo dokladnie po srodku.
-                         *
-                         * Szklo jest prawdziwym pelnym blokiem, wiec normalnie
-                         * zatrzymuje melee/projectile i nie da sie przez nie
-                         * "klikac" gracza po drugiej stronie.
+                         * Sciana z pojedynczym oknem:
+                         * rama 5x5, srodek wypelniony tierem i jedno szklo
+                         * dokladnie w centrum.
                          */
                         for (int l = 0;
                              l < HEIGHT;
@@ -882,16 +881,9 @@ public enum PieceType {
                                             || l == HEIGHT - 1;
 
                             if (border) {
-                                out.add(
-                                        frame(
-                                                t,
-                                                wx,
-                                                y + l,
-                                                wz)
-                                );
+                                out.add(frame(t, wx, y + l, wz));
                             } else if (i == SIZE / 2
                                     && l == HEIGHT / 2) {
-
                                 out.add(
                                         new BlockSpec(
                                                 wx,
@@ -901,13 +893,39 @@ public enum PieceType {
                                                 (byte) 0)
                                 );
                             } else {
+                                out.add(full(t, wx, y + l, wz));
+                            }
+                        }
+
+                    } else {
+
+                        /*
+                         * Sciana z potrojnym oknem jak na screenie:
+                         * - boczne pionowe LOG-i,
+                         * - material tieru nad i pod oknem,
+                         * - trzy szyby obok siebie w srodkowym rzedzie,
+                         * - gorna/dolna krawedz dalej zamknieta normalna sciana.
+                         */
+                        for (int l = 0;
+                             l < HEIGHT;
+                             l++) {
+
+                            boolean sideFrame =
+                                    i == 0 || i == SIZE - 1;
+
+                            if (sideFrame) {
+                                out.add(frame(t, wx, y + l, wz));
+                            } else if (l == HEIGHT / 2) {
                                 out.add(
-                                        full(
-                                                t,
+                                        new BlockSpec(
                                                 wx,
                                                 y + l,
-                                                wz)
+                                                wz,
+                                                Material.GLASS,
+                                                (byte) 0)
                                 );
+                            } else {
+                                out.add(full(t, wx, y + l, wz));
                             }
                         }
                     }
