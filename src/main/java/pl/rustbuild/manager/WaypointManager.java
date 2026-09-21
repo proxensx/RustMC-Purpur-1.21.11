@@ -180,9 +180,22 @@ public final class WaypointManager {
                 Math.min(MAX_SCALE, distance / SCALE_DISTANCE)
         );
 
+        /*
+         * Billboard zostawiamy FIXED, bo billboard CENTER obrocilby rowniez
+         * ogromny offset translacji i waypoint zaczalby plywac przy obracaniu kamery.
+         * Zamiast tego obracamy tylko sama geometrie tekstu w Transformation:
+         * translacja zostaje w osiach swiata, a napis nadal patrzy na gracza.
+         */
+        Location facing = target.clone();
+        facing.setDirection(player.getEyeLocation().toVector().subtract(target.toVector()));
+        float yaw = facing.getYaw();
+
+        Quaternionf facePlayer = new Quaternionf()
+                .rotateY((float) Math.toRadians(-yaw));
+
         display.setTransformation(new Transformation(
                 new Vector3f((float) dx, (float) dy, (float) dz),
-                new Quaternionf(),
+                facePlayer,
                 new Vector3f(scale, scale, scale),
                 new Quaternionf()
         ));
@@ -210,7 +223,7 @@ public final class WaypointManager {
                     display.setPersistent(false);
                     display.setInvulnerable(true);
                     display.setVisibleByDefault(false);
-                    display.setBillboard(Display.Billboard.CENTER);
+                    display.setBillboard(Display.Billboard.FIXED);
                     display.setBrightness(new Display.Brightness(15, 15));
                     display.setSeeThrough(true);
                     display.setShadowed(true);
