@@ -774,36 +774,26 @@ public enum PieceType {
                     if (this == SUPPORT) {
 
                         /*
-                         * Podpora 1:1 jak na screenie:
-                         * - dwa pionowe slupy LOG po bokach,
-                         * - pelna belka u gory,
-                         * - po LEWEJ dwa schody skierowane do srodka,
-                         * - po PRAWEJ dwa lustrzane schody skierowane do srodka,
-                         * - dolny schodek normalny, gorny upside-down.
+                         * Podpora wg finalnego referencyjnego screena:
                          *
-                         * Same schody sa normalnymi blokami konstrukcji, wiec
-                         * bicie/kopanie SCHODOW zadaje damage calej Podporze.
-                         * LOG-i dalej sa tylko rama i nie przekazuja damage.
+                         * - cala RAMA (oba pionowe boki + gorna belka) = LOG,
+                         * - pod gorna belka tylko dwa lustrzane schody,
+                         *   skierowane do srodka otworu,
+                         * - dolne schody / poziome "polki" zostaly usuniete.
+                         *
+                         * Schody pozostaja normalnymi blokami konstrukcji:
+                         * kopanie ich zadaje damage calej Podporze.
                          */
                         if (i == 0 || i == SIZE - 1) {
                             for (int l = 0; l < HEIGHT; l++) {
                                 out.add(frame(t, wx, y + l, wz));
                             }
                         } else {
-                            // Pelna gorna belka miedzy slupami.
-                            out.add(full(t, wx, y + HEIGHT - 1, wz));
+                            // Gorna rama zawsze z LOG-ow.
+                            out.add(frame(t, wx, y + HEIGHT - 1, wz));
 
+                            // Tylko gorne, lustrzane schody pod belka.
                             if (i == 1) {
-                                out.add(
-                                        supportStair(
-                                                t,
-                                                wx,
-                                                y + 2,
-                                                wz,
-                                                rot,
-                                                true,
-                                                false)
-                                );
                                 out.add(
                                         supportStair(
                                                 t,
@@ -815,16 +805,6 @@ public enum PieceType {
                                                 true)
                                 );
                             } else if (i == SIZE - 2) {
-                                out.add(
-                                        supportStair(
-                                                t,
-                                                wx,
-                                                y + 2,
-                                                wz,
-                                                rot,
-                                                false,
-                                                false)
-                                );
                                 out.add(
                                         supportStair(
                                                 t,
