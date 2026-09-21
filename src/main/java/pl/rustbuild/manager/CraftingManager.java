@@ -109,7 +109,8 @@ public final class CraftingManager {
             public ItemStack create() { return new ItemStack(Material.RED_BED); }
         });
 
-        c4 = new CraftRecipe("C4", Material.TNT, Material.DIAMOND, 1, 100, new ItemFactory() {
+        // 2 min 30 s = 150 sekund = 3000 tickow.
+        c4 = new CraftRecipe("C4", Material.TNT, Material.DIAMOND, 1, 3000, new ItemFactory() {
             public ItemStack create() { return RaidCharges.createC4Item(); }
         });
 
@@ -633,10 +634,18 @@ public final class CraftingManager {
                     ChatColor.GRAY + "Znajdz schemat w barylce (Dragon Egg)",
                     ChatColor.DARK_GRAY + "Postep: /schematy");
         }
-        return named(r.icon,
+        ItemStack icon = named(r.icon,
                 ChatColor.YELLOW + r.name,
                 ChatColor.GRAY + "Koszt: " + ChatColor.WHITE + costSummary(r, 1),
                 ChatColor.DARK_GRAY + "Kliknij, aby wybrac ilosc");
+
+        if (r == c4 && icon.hasItemMeta()) {
+            ItemMeta meta = icon.getItemMeta();
+            meta.displayName(Text.mini("<bold><gradient:#AA0000:#FF5555>C4</gradient></bold>"));
+            icon.setItemMeta(meta);
+        }
+
+        return icon;
     }
 
     private ItemStack back() {

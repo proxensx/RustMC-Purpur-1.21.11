@@ -485,6 +485,16 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         }
         ItemStack add=new ItemStack(Material.EMERALD); ItemMeta am=add.getItemMeta(); am.setDisplayName(ChatColor.GREEN+"Autoryzuj siebie"); am.setLore(Arrays.asList(ChatColor.GRAY+"Dodaje Cie do tej Szafy")); add.setItemMeta(am); inv.setItem(45,add);
 
+        ItemStack removeSelf = new ItemStack(Material.RED_DYE);
+        ItemMeta removeSelfMeta = removeSelf.getItemMeta();
+        removeSelfMeta.setDisplayName(ChatColor.RED + "Deautoryzuj siebie");
+        removeSelfMeta.setLore(Arrays.asList(
+                ChatColor.GRAY + "Usuwa Twoja autoryzacje z tej Szafy",
+                ChatColor.DARK_GRAY + "Wlasciciel musi uzyc: Wyczysc autoryzowanych"
+        ));
+        removeSelf.setItemMeta(removeSelfMeta);
+        inv.setItem(46, removeSelf);
+
         ItemStack rename = new ItemStack(Material.NAME_TAG);
         ItemMeta renameMeta = rename.getItemMeta();
         renameMeta.setDisplayName(ChatColor.AQUA + "Zmien nazwe");
@@ -555,6 +565,21 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             if (set.add(p.getUniqueId())) p.sendMessage(ChatColor.GREEN+"Zostales autoryzowany w tej Szafie.");
             else p.sendMessage(ChatColor.YELLOW+"Juz jestes autoryzowany w tej Szafie.");
             save(); refreshMenu(p,k); return; }
+        if(raw==46){
+            if(owner!=null && p.getUniqueId().equals(owner)){
+                p.sendMessage(ChatColor.RED+"Jestes wlascicielem tej Szafy. Aby usunac wlasciciela, uzyj Wyczysc autoryzowanych.");
+                return;
+            }
+            if(!set.remove(p.getUniqueId())){
+                p.sendMessage(ChatColor.YELLOW+"Nie jestes autoryzowany w tej Szafie.");
+                return;
+            }
+            save();
+            p.closeInventory();
+            p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.8F, 0.85F);
+            p.sendMessage(ChatColor.YELLOW+"Usunales swoja autoryzacje z tej Szafy.");
+            return;
+        }
         if(raw==49){
             if(owner==null || !p.getUniqueId().equals(owner)){
                 p.sendMessage(ChatColor.RED+"Tylko wlasciciel Szafy moze zmienic jej nazwe.");

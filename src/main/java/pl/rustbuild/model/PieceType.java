@@ -20,7 +20,7 @@ public enum PieceType {
     HALF_WALL("Half-wall", 3, 0.5),
     DOORWAY("Doorway", 5, 0.6),
     GATEWAY("Przejscie plotkowe", 5, 0.6),
-    WINDOW("Window", 5, 0.6),
+    WINDOW("Sciana z oknem", 5, 0.6),
     ROOF("Dach", 5, 0.8),
     STAIRS("Schody", 5, 0.8),
     FOUNDATION_STAIRS("Schody fundamentowe", 5, 0.7),
@@ -861,27 +861,54 @@ public enum PieceType {
                          */
                     } else {
 
+                        /*
+                         * Sciana z oknem jak na referencji:
+                         * - zewnetrzna rama 5x5 z LOG,
+                         * - srodek 3x3 z materialu aktualnego tieru,
+                         * - pojedyncze szklo dokladnie po srodku.
+                         *
+                         * Szklo jest prawdziwym pelnym blokiem, wiec normalnie
+                         * zatrzymuje melee/projectile i nie da sie przez nie
+                         * "klikac" gracza po drugiej stronie.
+                         */
                         for (int l = 0;
                              l < HEIGHT;
                              l++) {
 
-                            boolean opening =
-                                    i >= 1
-                                            && i <= 3
-                                            && l >= 1
-                                            && l <= 3;
+                            boolean border =
+                                    i == 0
+                                            || i == SIZE - 1
+                                            || l == 0
+                                            || l == HEIGHT - 1;
 
-                            if (opening) {
-                                continue;
+                            if (border) {
+                                out.add(
+                                        frame(
+                                                t,
+                                                wx,
+                                                y + l,
+                                                wz)
+                                );
+                            } else if (i == SIZE / 2
+                                    && l == HEIGHT / 2) {
+
+                                out.add(
+                                        new BlockSpec(
+                                                wx,
+                                                y + l,
+                                                wz,
+                                                Material.GLASS,
+                                                (byte) 0)
+                                );
+                            } else {
+                                out.add(
+                                        full(
+                                                t,
+                                                wx,
+                                                y + l,
+                                                wz)
+                                );
                             }
-
-                            out.add(
-                                    frame(
-                                            t,
-                                            wx,
-                                            y + l,
-                                            wz)
-                            );
                         }
                     }
                 }
@@ -1091,15 +1118,21 @@ public enum PieceType {
                     int stairX = x + 1 + c[0];
                     int stairZ = z + 1 + c[1];
 
-                    for (int l = 0;
-                         l < n;
-                         l++) {
-
+                    /*
+                     * Wczesniej kazdy wyzszy stopien byl wypelniany pelna
+                     * kolumna od ziemi, przez co prawa/dolna strona schodow
+                     * robila sie wielkim blokiem i marnowala miejsce.
+                     *
+                     * Zostawiamy tylko najwyzszy potrzebny blok pod stopniem.
+                     * Geometria chodzenia zostaje taka sama, ale przestrzen pod
+                     * wyzszymi stopniami jest otwarta.
+                     */
+                    if (n > 0) {
                         out.add(
                                 full(
                                         t,
                                         stairX,
-                                        y + l,
+                                        y + n - 1,
                                         stairZ)
                         );
                     }

@@ -65,7 +65,7 @@ public final class RaidCharges implements Listener {
             return;
         }
 
-        meta.displayName(Text.mini("<red>C4</red>"));
+        meta.displayName(Text.mini("<bold><gradient:#AA0000:#FF5555>C4</gradient></bold>"));
         item.setItemMeta(meta);
     }
 

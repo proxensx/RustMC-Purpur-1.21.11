@@ -170,8 +170,16 @@ public final class BuildManager {
         if ((structure.type == PieceType.DOORWAY
                 && spec.mat == Material.IRON_DOOR)
                 || (structure.type == PieceType.GATEWAY
-                && spec.mat == Material.OAK_FENCE_GATE)) {
+                && spec.mat == Material.OAK_FENCE_GATE)
+                || (structure.type == PieceType.WINDOW
+                && (spec.mat == Material.GLASS
+                || spec.mat == Material.GLASS_PANE))) {
 
+            /*
+             * Drzwi/brama/szklo sa funkcjonalnym wypelnieniem konstrukcji.
+             * Nie wolno przez nie przekazywac recznego damage calej scianie.
+             * Sam blok szkła nadal fizycznie zatrzymuje ataki i pociski.
+             */
             return false;
         }
 

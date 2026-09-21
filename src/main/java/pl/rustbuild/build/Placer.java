@@ -1174,7 +1174,8 @@ public final class Placer {
          */
         if (pl.type.isGround()
                 && o.type.isGround()
-                && pl.y == o.y) {
+                && pl.y == o.y
+                && (pl.type.isTriSlab() || o.type.isTriSlab())) {
 
             int dx = Math.abs(pl.x - o.x);
             int dz = Math.abs(pl.z - o.z);
@@ -1394,6 +1395,21 @@ public final class Placer {
         // KOLIZJE Z KONSTRUKCJAMI
         // =====================================================
 
+        /*
+         * Fundament 5x5 moze wspoldzielic rame tylko przy IDEALNYM snapie:
+         * 4 bloki w osi (wspolna cala krawedz) albo 4/4 (wspolny naroznik).
+         *
+         * Wczesniej wystarczylo ustawic sie pod odpowiednim katem, zeby origin
+         * przesunal sie np. 4x1 / 4x2 i canShare() przepuszczal czesciowo
+         * nachodzace obramowania. Teraz taki footprint jest blokowany zanim
+         * przejdziemy do wspoldzielenia konkretnych blokow.
+         */
+        if (t == PieceType.FOUNDATION
+                && hasInvalidFoundationFootprintOverlap(pl)) {
+            pl.fail("Fundament nachodzi na obramowanie innego fundamentu.");
+            return;
+        }
+
         for (BlockSpec b :
                 pl.blocks) {
 
@@ -1587,6 +1603,65 @@ public final class Placer {
 
                 return true;
             }
+        }
+
+        return false;
+    }
+
+    /**
+     * Globalna kontrola footprintu zwyklych fundamentow.
+     *
+     * Ten check jest ostrzejszy od canShare(): jezeli dwa kwadraty 5x5 w ogole
+     * sie przecinaja, przepuszczamy tylko czysty snap siatki na tym samym Y:
+     * 4/0, 0/4 albo 4/4. Na roznych wysokosciach nie wspoldzielimy footprintu
+     * wcale, bo pionowe obramowania/podpory zaczelyby wchodzic w siebie.
+     */
+    private boolean hasInvalidFoundationFootprintOverlap(Placement pl) {
+        if (pl == null || pl.type != PieceType.FOUNDATION) return false;
+
+        int aMinX = pl.x;
+        int aMaxX = pl.x + PieceType.SIZE - 1;
+        int aMinZ = pl.z;
+        int aMaxZ = pl.z + PieceType.SIZE - 1;
+
+        for (Structure s : bm.near(
+                pl.world,
+                pl.x + PieceType.SIZE / 2.0D,
+                pl.z + PieceType.SIZE / 2.0D,
+                PieceType.SIZE * 3.0D)) {
+
+            if (s.type != PieceType.FOUNDATION) continue;
+
+            int bMinX = s.x;
+            int bMaxX = s.x + PieceType.SIZE - 1;
+            int bMinZ = s.z;
+            int bMaxZ = s.z + PieceType.SIZE - 1;
+
+            int overlapX =
+                    Math.min(aMaxX, bMaxX)
+                            - Math.max(aMinX, bMinX)
+                            + 1;
+
+            int overlapZ =
+                    Math.min(aMaxZ, bMaxZ)
+                            - Math.max(aMinZ, bMinZ)
+                            + 1;
+
+            if (overlapX <= 0 || overlapZ <= 0) continue;
+
+            int dx = Math.abs(pl.x - s.x);
+            int dz = Math.abs(pl.z - s.z);
+
+            if (pl.y == s.y) {
+                boolean cleanGridSnap =
+                        (dx == PieceType.STEP && dz == 0)
+                                || (dz == PieceType.STEP && dx == 0)
+                                || (dx == PieceType.STEP && dz == PieceType.STEP);
+
+                if (cleanGridSnap) continue;
+            }
+
+            return true;
         }
 
         return false;
