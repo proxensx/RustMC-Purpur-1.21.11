@@ -17,6 +17,7 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -253,7 +254,10 @@ public final class RustBuildPlugin extends JavaPlugin {
     }
 
     public void forget(Player p) {
-        states.remove(p.getUniqueId());
+        PlayerState st = states.remove(p.getUniqueId());
+        if (st != null) {
+            clearGhost(p, st);
+        }
     }
 
     // ---------------------------------------------------------------- item
@@ -336,20 +340,44 @@ public final class RustBuildPlugin extends JavaPlugin {
     // ---------------------------------------------------------------- ghost
 
     public void clearGhost(Player p, PlayerState st) {
-        for (Location l : st.ghost) {
-            Block b = l.getBlock();
-            p.sendBlockChange(l, b.getBlockData());
+        // BlockDisplay nie podmienia prawdziwych blokow klientowi, wiec przy
+        // czyszczeniu wystarczy usunac encje preview.
+        for (BlockDisplay display : st.ghostDisplays) {
+            if (display != null && display.isValid()) {
+                display.remove();
+            }
         }
+        st.ghostDisplays.clear();
         st.ghost.clear();
     }
 
     public void showGhost(Player p, PlayerState st, Placement pl) {
         for (BlockSpec b : pl.blocks) {
             if (!manager.occupants(p.getWorld().getName(), b.x, b.y, b.z).isEmpty()) continue;
+
             Location l = new Location(p.getWorld(), b.x, b.y, b.z);
-            if (PreviewSafety.near(p.getLocation(), b.x,b.y,b.z)) continue;
+            if (PreviewSafety.near(p.getLocation(), b.x, b.y, b.z)) continue;
+
             Material preview = pl.valid ? Material.LIME_STAINED_GLASS : Material.RED_STAINED_GLASS;
-            p.sendBlockChange(l, preview.createBlockData());
+
+            /*
+             * Wczesniej uzywalismy sendBlockChange(), przez co klient myslal,
+             * ze w tym miejscu naprawde stoi szklo. Przy LPM odtwarzal wtedy
+             * lokalny dzwiek tluczonego szkła mimo anulowania eventu na serwerze.
+             *
+             * BlockDisplay nie jest blokiem i nie ma hitboxa do kopania, wiec
+             * zachowujemy ten sam zielony/czerwony wyglad bez efektu niszczenia.
+             * Encja jest domyslnie ukryta i pokazujemy ja tylko wlascicielowi preview.
+             */
+            BlockDisplay display = p.getWorld().spawn(l, BlockDisplay.class, entity -> {
+                entity.setBlock(preview.createBlockData());
+                entity.setPersistent(false);
+                entity.setInvulnerable(true);
+                entity.setVisibleByDefault(false);
+            });
+
+            p.showEntity(this, display);
+            st.ghostDisplays.add(display);
             st.ghost.add(l);
         }
     }

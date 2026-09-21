@@ -9,6 +9,7 @@ import pl.rustbuild.util.*;
 import pl.rustbuild.command.*;
 
 import org.bukkit.Location;
+import org.bukkit.entity.BlockDisplay;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +35,14 @@ public final class PlayerState {
      */
     public final List<Location> ghost =
             new ArrayList<Location>();
+
+    /**
+     * Wizualne preview jest teraz robione przez BlockDisplay zamiast
+     * client-side fake blokow. Dzięki temu nie da sie "kopac" szkła
+     * i klient nie odtwarza dzwieku tluczonego szkła przy LPM.
+     */
+    public final List<BlockDisplay> ghostDisplays =
+            new ArrayList<BlockDisplay>();
 
     public String lastSig = "";
 

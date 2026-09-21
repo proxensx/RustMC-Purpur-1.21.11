@@ -57,8 +57,9 @@ public final class PreviewTask extends BukkitRunnable {
 
             Placement pl = plugin.placer().resolve(p, st);
             String sig = pl == null ? "none" : pl.signature();
-            // bez zmian -> odswiezamy co ~10 tickow (klient mogl nadpisac falszywe bloki)
-            if (sig.equals(st.lastSig) && ++st.age < 5) continue;
+            // BlockDisplay jest prawdziwa encja preview, wiec nie trzeba jej
+            // okresowo odswiezac jak dawnych client-side fake blokow.
+            if (sig.equals(st.lastSig)) continue;
 
             st.age = 0;
             st.lastSig = sig;
