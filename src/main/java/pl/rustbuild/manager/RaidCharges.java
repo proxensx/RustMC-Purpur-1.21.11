@@ -24,7 +24,10 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.HashMap;
@@ -41,6 +44,40 @@ public final class RaidCharges implements Listener {
             ACTIONBAR_RADIUS * ACTIONBAR_RADIUS;
 
     private final RustBuildPlugin plugin;
+
+    /**
+     * Kazdy TNT w RustMC jest traktowany jak C4 niezaleznie od nazwy.
+     * Ta metoda odpowiada tylko za wyglad/nazwe itemu.
+     */
+    public static ItemStack createC4Item() {
+        ItemStack item = new ItemStack(Material.TNT);
+        normalizeC4Name(item);
+        return item;
+    }
+
+    private static void normalizeC4Name(ItemStack item) {
+        if (item == null || item.getType() != Material.TNT) {
+            return;
+        }
+
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) {
+            return;
+        }
+
+        meta.displayName(Text.mini("<red>C4</red>"));
+        item.setItemMeta(meta);
+    }
+
+    private static void normalizePlayerTnt(Player player) {
+        if (player == null) {
+            return;
+        }
+
+        for (ItemStack item : player.getInventory().getContents()) {
+            normalizeC4Name(item);
+        }
+    }
 
     /*
      * Location -> liczba tickow do wybuchu.
@@ -67,6 +104,25 @@ public final class RaidCharges implements Listener {
                 5L,
                 5L
         );
+
+        /*
+         * TNT moze trafic do gracza z roznych zrodel (/give, loot, pluginy).
+         * Mechanika C4 i tak sprawdza tylko Material.TNT, wiec nazwa nie jest
+         * wymagana do dzialania. Co sekunde jedynie ujednolicamy wyglad itemu.
+         */
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                for (Player player : Bukkit.getOnlinePlayers()) {
+                    normalizePlayerTnt(player);
+                }
+            }
+        }.runTaskTimer(plugin, 1L, 20L);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void normalizeDroppedTnt(ItemSpawnEvent e) {
+        normalizeC4Name(e.getEntity().getItemStack());
     }
 
     // =========================================================

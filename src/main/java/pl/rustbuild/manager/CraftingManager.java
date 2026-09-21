@@ -110,7 +110,7 @@ public final class CraftingManager {
         });
 
         c4 = new CraftRecipe("C4", Material.TNT, Material.DIAMOND, 1, 100, new ItemFactory() {
-            public ItemStack create() { return new ItemStack(Material.TNT); }
+            public ItemStack create() { return RaidCharges.createC4Item(); }
         });
 
         woodPickaxe = new CraftRecipe("Drewniany Kilof", Material.WOODEN_PICKAXE, Material.OAK_LOG, 3, 40, new ItemFactory() {

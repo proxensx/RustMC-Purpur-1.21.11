@@ -320,7 +320,8 @@ public final class RustBuildPlugin extends JavaPlugin {
         Structure built = manager.add(p.getWorld(), pl.type, pl.tier, pl.x, pl.y, pl.z, pl.rot, p.getUniqueId(), 0, true, pl.blocks);
         built.refundBase = placer.freeBuild(p) ? 0 : pl.type.cost;
         st.lastSig = "";
-        p.getWorld().playSound(p.getLocation(), pl.tier == Tier.WOOD ? Sound.BLOCK_WOOD_BREAK : Sound.BLOCK_STONE_BREAK, 1f, 1f);
+        // Jeden, charakterystyczny dzwiek po postawieniu dowolnej konstrukcji.
+        p.getWorld().playSound(p.getLocation(), Sound.BLOCK_BAMBOO_WOOD_PLACE, 1f, 1f);
     }
 
     private void buildError(Player p, PlayerState st, String reason) {
