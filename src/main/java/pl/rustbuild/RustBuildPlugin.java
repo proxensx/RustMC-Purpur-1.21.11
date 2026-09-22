@@ -41,6 +41,8 @@ public final class RustBuildPlugin extends JavaPlugin {
     private Placer placer;
     private BuildMenus menus;
     private RockManager rocks;
+    private RockPlacementManager rockPlacement;
+    private CombatManager combat;
     private RaidCharges raidCharges;
     private ToolCupboardManager cupboards;
     private WaypointManager waypoints;
@@ -109,6 +111,9 @@ public final class RustBuildPlugin extends JavaPlugin {
         crafting.registerWorkbenchRecipe();
         getServer().getPluginManager().registerEvents(new CraftingListener(this), this);
 
+        combat = new CombatManager(this);
+        getServer().getPluginManager().registerEvents(combat, this);
+
         drops = new DropManager(this);
         getServer().getPluginManager().registerEvents(drops, this);
 
@@ -131,6 +136,10 @@ public final class RustBuildPlugin extends JavaPlugin {
 
         rocks = new RockManager(this);
         getServer().getPluginManager().registerEvents(rocks, this);
+
+        rockPlacement = new RockPlacementManager(this);
+        getServer().getPluginManager().registerEvents(rockPlacement, this);
+
         getServer().getPluginManager().registerEvents(new PreviewListener(this), this);
         getServer().getPluginManager().registerEvents(new DoorListener(this), this);
         raidCharges = new RaidCharges(this);
@@ -194,6 +203,8 @@ public final class RustBuildPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         if (rocks != null) rocks.save();
+        if (rockPlacement != null) rockPlacement.close();
+        if (combat != null) combat.close();
         if (raidCharges != null) raidCharges.close();
         if (crafting != null) crafting.close();
         if (drops != null) drops.save();
@@ -263,6 +274,14 @@ public final class RustBuildPlugin extends JavaPlugin {
 
     public RockManager rocks() {
         return rocks;
+    }
+
+    public RockPlacementManager rockPlacement() {
+        return rockPlacement;
+    }
+
+    public CombatManager combat() {
+        return combat;
     }
 
     public SafeZoneTraderManager safeZoneTrader() {
