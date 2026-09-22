@@ -1551,6 +1551,24 @@ public final class BuildManager {
                                 .setType(Material.AIR, false);
                     }
 
+                    /*
+                     * Migracja starego TRIPLE_WINDOW: w starszym zapisie
+                     * gorny rzad byl materialem tieru zamiast OAK_LOG.
+                     * Przy pierwszym starcie po aktualizacji poprawiamy zarowno
+                     * zapis struktury, jak i juz istniejacy blok w swiecie.
+                     */
+                    if (type == PieceType.TRIPLE_WINDOW
+                            && blockY == data.getInt("y") + PieceType.HEIGHT - 1) {
+                        savedMaterial = tier.frame;
+                        blockData = tier.frameData;
+                        pl.rustbuild.util.BlockDataUtil.set(
+                                world.getBlockAt(blockX, blockY, blockZ),
+                                savedMaterial,
+                                blockData,
+                                false
+                        );
+                    }
+
                     saved.add(
                             new BlockSpec(
                                     blockX,
