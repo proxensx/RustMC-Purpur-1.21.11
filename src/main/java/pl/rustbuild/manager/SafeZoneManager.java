@@ -90,7 +90,7 @@ public final class SafeZoneManager implements Listener {
         this.bossBarEnabled = plugin.getConfig().getBoolean("safe-zone.bossbar", true);
         this.visualBorderEnabled = plugin.getConfig().getBoolean("safe-zone.visual-border.enabled", true);
         this.borderPassDistance = Math.max(0.20D,
-                plugin.getConfig().getDouble("safe-zone.visual-border.pass-distance", 0.45D));
+                plugin.getConfig().getDouble("safe-zone.visual-border.pass-distance", 0.20D));
         this.borderOutsideViewDistance = Math.max(8.0D,
                 plugin.getConfig().getDouble("safe-zone.visual-border.outside-view-distance", 48.0D));
 
