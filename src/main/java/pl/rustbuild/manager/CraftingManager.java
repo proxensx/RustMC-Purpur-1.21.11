@@ -748,6 +748,12 @@ public final class CraftingManager {
         obj.setDisplaySlot(DisplaySlot.SIDEBAR);
         obj.setDisplayName(ChatColor.GOLD + "McRust");
 
+        // Crafting uzywa osobnego scoreboardu, wiec kopiujemy na niego
+        // native BELOW_NAME z rankingiem, zeby napis pod nickiem nie migal/znikał.
+        if (plugin.ranking() != null) {
+            plugin.ranking().applyBelowName(board);
+        }
+
         CraftJob active = q.peekFirst();
         int score = 12;
         obj.getScore(ChatColor.YELLOW + "Wytwarzanie:").setScore(score--);
