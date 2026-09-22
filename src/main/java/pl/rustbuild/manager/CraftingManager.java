@@ -631,6 +631,16 @@ public final class CraftingManager {
     }
 
     private void queue(Player p, CraftRecipe recipe, int amount, ItemFactory outputFactory) {
+        // 1 aktywny craft + maksymalnie 4 oczekujace pozycje,
+        // dokladnie tyle ile pokazuje sidebar "W kolejce".
+        Deque<CraftJob> existingQueue = queues.get(p.getUniqueId());
+        if (existingQueue != null && existingQueue.size() >= 5) {
+            p.sendMessage(ChatColor.RED + "Kolejka craftingu jest pelna. "
+                    + ChatColor.GRAY + "(1 aktywny + 4 oczekujace)");
+            p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.8F, 0.75F);
+            return;
+        }
+
         if (!plugin.blueprints().isUnlocked(p, recipe.name)) {
             p.sendMessage(ChatColor.RED + "Nie masz wymaganego schematu.");
             return;
