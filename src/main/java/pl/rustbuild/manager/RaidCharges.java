@@ -153,6 +153,16 @@ public final class RaidCharges implements Listener {
         }
 
         /*
+         * Stol Badawczy przejmuje PPM z C4. Bez tego checka listener C4
+         * wysylal jednoczesnie komunikat "C4 mozesz przykleic..." podczas
+         * proby rozpoczecia badania TNT/C4 na lecternie.
+         */
+        if (plugin.researchTables() != null
+                && plugin.researchTables().isResearchTable(clicked)) {
+            return;
+        }
+
+        /*
          * =====================================================
          * NAJWAZNIEJSZY CHECK
          * =====================================================
