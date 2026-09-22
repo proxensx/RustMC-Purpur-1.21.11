@@ -106,9 +106,9 @@ safe-zone:
   # Nie zmienia globalnego bordera swiata.
   visual-border:
     enabled: true
-    # Tyle blokow przed krawedzia border jest chwilowo zdejmowany,
-    # aby mozna bylo przez niego normalnie przejsc.
-    pass-distance: 2.0
+    # Border znika dopiero praktycznie przy samym kontakcie ze sciana,
+    # zeby nie bylo widocznej dziury, ale klient nadal przepuscil gracza.
+    pass-distance: 0.45
     # Jak daleko poza Safe Zone nadal widac niebieska sciane wejscia.
     # Poza strefa uzywany jest osobny ogromny per-player proxy border,
     # wiec nie ma czerwonego ekranu jak przy byciu poza zwyklym borderem.
