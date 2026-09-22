@@ -485,10 +485,13 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     private net.kyori.adventure.text.Component activeHologramText(String k) {
         long remaining = upkeepRemainingMillis(k);
         String name = cupboardDisplayName(k);
+        String title = "Szafa".equalsIgnoreCase(name)
+                ? "Szafa"
+                : "Szafa: " + name;
         String time = remaining > 0L ? formatDuration(remaining) : "TERAZ";
 
         return Text.mini(
-                "<gold><bold>" + escapeMiniMessage(name) + "</bold></gold>\n"
+                "<gold><bold>" + escapeMiniMessage(title) + "</bold></gold>\n"
                         + "<gray>Wygasa za: <yellow>" + escapeMiniMessage(time) + "</yellow></gray>"
         );
     }
