@@ -7,6 +7,7 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.WorldBorder;
 import org.bukkit.block.Block;
 import org.bukkit.boss.BarColor;
 import org.bukkit.boss.BarStyle;
@@ -32,7 +33,9 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.scheduler.BukkitTask;
@@ -65,11 +68,12 @@ public final class SafeZoneManager implements Listener {
     private final long noBuildRadiusSquared;
     private final boolean bossBarEnabled;
     private final boolean visualBorderEnabled;
-    private final double visualBorderViewDistance;
-    private final double visualBorderHeight;
+    private final double borderPassDistance;
 
     private final Map<UUID, BossBar> bars = new HashMap<UUID, BossBar>();
     private final Set<UUID> insidePlayers = new HashSet<UUID>();
+    private final Set<UUID> playersWithVisualBorder = new HashSet<UUID>();
+    private WorldBorder visualBorder;
     private BukkitTask hudTask;
 
     public SafeZoneManager(RustBuildPlugin plugin) {
@@ -83,10 +87,18 @@ public final class SafeZoneManager implements Listener {
         this.noBuildRadiusSquared = (long) noBuildRadius * (long) noBuildRadius;
         this.bossBarEnabled = plugin.getConfig().getBoolean("safe-zone.bossbar", true);
         this.visualBorderEnabled = plugin.getConfig().getBoolean("safe-zone.visual-border.enabled", true);
-        this.visualBorderViewDistance = Math.max(8.0D,
-                plugin.getConfig().getDouble("safe-zone.visual-border.view-distance", 32.0D));
-        this.visualBorderHeight = Math.max(4.0D,
-                plugin.getConfig().getDouble("safe-zone.visual-border.height", 12.0D));
+        this.borderPassDistance = Math.max(1.5D,
+                plugin.getConfig().getDouble("safe-zone.visual-border.pass-distance", 2.75D));
+
+        if (visualBorderEnabled) {
+            visualBorder = Bukkit.createWorldBorder();
+            visualBorder.setCenter(centerX + 0.5D, centerZ + 0.5D);
+            visualBorder.setSize(radius * 2.0D);
+            visualBorder.setWarningDistance(0);
+            visualBorder.setWarningTime(0);
+            visualBorder.setDamageAmount(0.0D);
+            visualBorder.setDamageBuffer(1000000.0D);
+        }
     }
 
     public int radius() {
@@ -108,9 +120,9 @@ public final class SafeZoneManager implements Listener {
 
     public boolean isInside(World world, int x, int z) {
         if (world == null || !world.getName().equalsIgnoreCase(worldName)) return false;
-        long dx = (long) x - centerX;
-        long dz = (long) z - centerZ;
-        return dx * dx + dz * dz <= radiusSquared;
+        long dx = Math.abs((long) x - centerX);
+        long dz = Math.abs((long) z - centerZ);
+        return dx <= radius && dz <= radius;
     }
 
     /**
@@ -125,9 +137,9 @@ public final class SafeZoneManager implements Listener {
 
     public boolean isInsideBuildBuffer(World world, int x, int z) {
         if (world == null || !world.getName().equalsIgnoreCase(worldName)) return false;
-        long dx = (long) x - centerX;
-        long dz = (long) z - centerZ;
-        return dx * dx + dz * dz <= noBuildRadiusSquared;
+        long dx = Math.abs((long) x - centerX);
+        long dz = Math.abs((long) z - centerZ);
+        return dx <= noBuildRadius && dz <= noBuildRadius;
     }
 
     public void startHud() {
@@ -151,7 +163,7 @@ public final class SafeZoneManager implements Listener {
         for (Player player : Bukkit.getOnlinePlayers()) {
             UUID uuid = player.getUniqueId();
 
-            renderVisualBorder(player);
+            syncVisualBorder(player);
 
             if (!isInside(player.getLocation())) {
                 if (insidePlayers.remove(uuid)) {
@@ -198,64 +210,86 @@ public final class SafeZoneManager implements Listener {
     }
 
     /**
-     * Wizualna, przepuszczalna granica Safe Zone.
+     * Prawdziwy vanilla WorldBorder wysylany tylko temu graczowi.
+     * Nie zmienia globalnego bordera swiata.
      *
-     * Nie korzystamy z vanilla WorldBorder, bo ten blokowalby fizycznie wyjscie.
-     * Zamiast tego renderujemy graczowi tylko pobliski fragment pionowej sciany
-     * z czasteczek dokladnie na promieniu Safe Zone.
+     * Border jest pokazywany tylko wewnatrz Safe Zone i chowany tuz przed
+     * sama krawedzia, dzieki czemu vanilla klient nie blokuje wyjscia.
      */
-    private void renderVisualBorder(Player player) {
-        if (!visualBorderEnabled || player == null || !player.isOnline()) return;
-        World world = player.getWorld();
-        if (!world.getName().equalsIgnoreCase(worldName)) return;
-
-        Location loc = player.getLocation();
-        double dx = loc.getX() - centerX;
-        double dz = loc.getZ() - centerZ;
-        double distance = Math.sqrt(dx * dx + dz * dz);
-
-        if (Math.abs(distance - radius) > visualBorderViewDistance) return;
-
-        double playerAngle = Math.atan2(dz, dx);
-        double angularHalfWidth = Math.toRadians(48.0D);
-        double angularStep = Math.toRadians(4.0D);
-
-        double baseY = Math.max(
-                world.getMinHeight() + 1.0D,
-                loc.getY() - 4.0D
-        );
-        double topY = Math.min(
-                world.getMaxHeight() - 1.0D,
-                baseY + visualBorderHeight
-        );
-
-        Particle.DustOptions dust = new Particle.DustOptions(
-                Color.fromRGB(70, 220, 255),
-                1.05F
-        );
-
-        for (double angle = playerAngle - angularHalfWidth;
-             angle <= playerAngle + angularHalfWidth;
-             angle += angularStep) {
-
-            double x = centerX + Math.cos(angle) * radius;
-            double z = centerZ + Math.sin(angle) * radius;
-
-            for (double y = baseY; y <= topY; y += 1.35D) {
-                player.spawnParticle(
-                        Particle.DUST,
-                        x,
-                        y,
-                        z,
-                        1,
-                        0.0D,
-                        0.0D,
-                        0.0D,
-                        0.0D,
-                        dust
-                );
-            }
+    private void syncVisualBorder(Player player) {
+        if (!visualBorderEnabled || visualBorder == null || player == null || !player.isOnline()) {
+            removeVisualBorder(player);
+            return;
         }
+
+        if (!player.getWorld().getName().equalsIgnoreCase(worldName)) {
+            removeVisualBorder(player);
+            return;
+        }
+
+        Location location = player.getLocation();
+        if (!isInside(location)) {
+            removeVisualBorder(player);
+            return;
+        }
+
+        double edgeDistance = distanceToSafeZoneEdge(location);
+        if (edgeDistance <= borderPassDistance) {
+            removeVisualBorder(player);
+            return;
+        }
+
+        if (playersWithVisualBorder.add(player.getUniqueId())) {
+            player.setWorldBorder(visualBorder);
+        }
+    }
+
+    private double distanceToSafeZoneEdge(Location location) {
+        double localX = Math.abs(location.getX() - (centerX + 0.5D));
+        double localZ = Math.abs(location.getZ() - (centerZ + 0.5D));
+        return Math.max(0.0D, radius - Math.max(localX, localZ));
+    }
+
+    private void removeVisualBorder(Player player) {
+        if (player == null) return;
+        if (playersWithVisualBorder.remove(player.getUniqueId())) {
+            player.setWorldBorder(null);
+        }
+    }
+
+    /**
+     * PlayerMoveEvent dziala szybciej niz HUD task. Gdy gracz dochodzi do
+     * samej sciany, zdejmujemy virtual border zanim klient zdazy go zatrzymac.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onMove(PlayerMoveEvent event) {
+        if (!visualBorderEnabled || visualBorder == null || event.getTo() == null) return;
+
+        Player player = event.getPlayer();
+        if (!player.getWorld().getName().equalsIgnoreCase(worldName)) {
+            removeVisualBorder(player);
+            return;
+        }
+
+        Location to = event.getTo();
+
+        if (!isInside(to)) {
+            removeVisualBorder(player);
+            return;
+        }
+
+        if (distanceToSafeZoneEdge(to) <= borderPassDistance) {
+            removeVisualBorder(player);
+        } else if (!playersWithVisualBorder.contains(player.getUniqueId())) {
+            player.setWorldBorder(visualBorder);
+            playersWithVisualBorder.add(player.getUniqueId());
+        }
+    }
+
+    @EventHandler
+    public void onChangedWorld(PlayerChangedWorldEvent event) {
+        removeVisualBorder(event.getPlayer());
+        Bukkit.getScheduler().runTask(plugin, () -> syncVisualBorder(event.getPlayer()));
     }
 
     private void hide(Player player) {
@@ -266,6 +300,7 @@ public final class SafeZoneManager implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         insidePlayers.remove(event.getPlayer().getUniqueId());
+        removeVisualBorder(event.getPlayer());
         hide(event.getPlayer());
     }
 
@@ -442,8 +477,13 @@ public final class SafeZoneManager implements Listener {
             hudTask.cancel();
             hudTask = null;
         }
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            removeVisualBorder(player);
+        }
         for (BossBar bar : bars.values()) bar.removeAll();
         bars.clear();
         insidePlayers.clear();
+        playersWithVisualBorder.clear();
+        visualBorder = null;
     }
 }
