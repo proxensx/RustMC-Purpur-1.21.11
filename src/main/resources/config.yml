@@ -43,8 +43,11 @@ raid:
 # SKALKI
 # ==================================================
 rocks:
-  # Cala skalka ma wspolne 10000 HP
-  hp: 10000
+  # Male i duze nody maja osobne wspolne HP.
+  small-hp: 20000
+  large-hp: 50000
+  # Naturalna bryla z co najmniej tyloma blokami STONE jest traktowana jako duza.
+  large-min-blocks: 90
 
   # Pierwsze kopniecie automatycznie wykrywa skalke
   auto-detect: true
@@ -86,6 +89,14 @@ trees:
   # Bardzo lekki EXP
   exp-chance: 0.08
   exp-amount: 1
+
+
+# ==================================================
+# COMBAT TAG
+# ==================================================
+combat-tag:
+  # Kazdy trafiony i atakujacy gracz dostaje tag. Kolejne trafienie resetuje timer.
+  seconds: 15
 
 # ==================================================
 # SAFE ZONE / OUTPOST (RustWorldGen)
