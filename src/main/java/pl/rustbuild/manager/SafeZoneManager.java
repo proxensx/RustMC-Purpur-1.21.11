@@ -245,7 +245,7 @@ public final class SafeZoneManager implements Listener {
         if (isInside(location)) {
             outsideVisualBorders.remove(player.getUniqueId());
 
-            double edgeDistance = distanceToSafeZoneEdge(location);
+            double edgeDistance = distanceHitboxToSafeZoneEdge(player);
             if (edgeDistance <= borderPassDistance) {
                 removeVisualBorder(player);
                 return;
@@ -255,7 +255,7 @@ public final class SafeZoneManager implements Listener {
             return;
         }
 
-        double outsideDistance = distanceOutsideSafeZone(location);
+        double outsideDistance = distanceHitboxOutsideSafeZone(player);
         if (outsideDistance > borderOutsideViewDistance || outsideDistance <= borderPassDistance) {
             removeVisualBorder(player);
             return;
@@ -277,20 +277,59 @@ public final class SafeZoneManager implements Listener {
         playersWithVisualBorder.add(player.getUniqueId());
     }
 
-    private double distanceToSafeZoneEdge(Location location) {
-        double localX = Math.abs(location.getX() - centerX);
-        double localZ = Math.abs(location.getZ() - centerZ);
-        return Math.max(0.0D, radius - Math.max(localX, localZ));
+    /**
+     * Odleglosc liczymy od KRAWEDZI hitboxa gracza, nie od jego srodka.
+     * Vanilla worldborder koliduje wlasnie z bounding boxem (~0.6 bloku
+     * szerokosci), dlatego przy liczeniu od Location warunek 0.05 nigdy
+     * nie byl osiagany - klient zatrzymywal gracza ok. 0.3 bloku wczesniej.
+     */
+    private double distanceHitboxToSafeZoneEdge(Player player) {
+        org.bukkit.util.BoundingBox box = player.getBoundingBox();
+
+        double minX = centerX - radius;
+        double maxX = centerX + radius;
+        double minZ = centerZ - radius;
+        double maxZ = centerZ + radius;
+
+        double west = box.getMinX() - minX;
+        double east = maxX - box.getMaxX();
+        double north = box.getMinZ() - minZ;
+        double south = maxZ - box.getMaxZ();
+
+        return Math.max(0.0D, Math.min(Math.min(west, east), Math.min(north, south)));
     }
 
-    private double distanceOutsideSafeZone(Location location) {
-        double overflowX = Math.max(0.0D, Math.abs(location.getX() - centerX) - radius);
-        double overflowZ = Math.max(0.0D, Math.abs(location.getZ() - centerZ) - radius);
+    /**
+     * Analogiczny pomiar po zewnetrznej stronie Safe Zone - od najblizszej
+     * krawedzi hitboxa do sciany, a nie od srodka gracza.
+     */
+    private double distanceHitboxOutsideSafeZone(Player player) {
+        org.bukkit.util.BoundingBox box = player.getBoundingBox();
 
-        if (overflowX > 0.0D && overflowZ > 0.0D) {
-            return Math.sqrt(overflowX * overflowX + overflowZ * overflowZ);
+        double minX = centerX - radius;
+        double maxX = centerX + radius;
+        double minZ = centerZ - radius;
+        double maxZ = centerZ + radius;
+
+        double gapX = 0.0D;
+        double gapZ = 0.0D;
+
+        if (box.getMinX() > maxX) {
+            gapX = box.getMinX() - maxX;
+        } else if (box.getMaxX() < minX) {
+            gapX = minX - box.getMaxX();
         }
-        return Math.max(overflowX, overflowZ);
+
+        if (box.getMinZ() > maxZ) {
+            gapZ = box.getMinZ() - maxZ;
+        } else if (box.getMaxZ() < minZ) {
+            gapZ = minZ - box.getMaxZ();
+        }
+
+        if (gapX > 0.0D && gapZ > 0.0D) {
+            return Math.sqrt(gapX * gapX + gapZ * gapZ);
+        }
+        return Math.max(gapX, gapZ);
     }
 
     /**
@@ -345,9 +384,9 @@ public final class SafeZoneManager implements Listener {
     }
 
     /**
-     * PlayerMoveEvent przelicza border od razu przy ruchu. Border zostaje
-     * widoczny praktycznie do samego kontaktu (domyslnie 0.45 bloku od sciany),
-     * wiec gracz moze poczuc lekkie "oparcie" o granice, ale nadal przejdzie.
+     * PlayerMoveEvent przelicza border od razu przy ruchu. Domyslne 0.05
+     * jest liczone od KRAWEDZI hitboxa, wiec border znika praktycznie dopiero
+     * przy fizycznym kontakcie gracza ze sciana.
      */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onMove(PlayerMoveEvent event) {
