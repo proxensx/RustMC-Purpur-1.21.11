@@ -59,6 +59,25 @@ public final class SafeZoneTraderManager implements Listener {
         return value != null && value == (byte) 1;
     }
 
+    /**
+     * CreatureSpawnEvent moze odpalic sie zanim wszystkie modyfikacje encji
+     * zostana zauwazone przez inne listenery. Ten check pozwala wpuscic tylko
+     * Villagera tworzonego w dokladnej okolicy stanowiska handlarza.
+     */
+    public boolean isVendorSpawn(Entity entity) {
+        if (!(entity instanceof Villager) || entity.getWorld() == null) return false;
+
+        String worldName = plugin.getConfig().getString("safe-zone-trader.world",
+                plugin.getConfig().getString("safe-zone.world", "world"));
+        if (!entity.getWorld().getName().equalsIgnoreCase(worldName)) return false;
+
+        double x = plugin.getConfig().getInt("safe-zone-trader.x", 24) + 0.5D;
+        double z = plugin.getConfig().getInt("safe-zone-trader.z", 10) + 0.5D;
+        double dx = entity.getLocation().getX() - x;
+        double dz = entity.getLocation().getZ() - z;
+        return dx * dx + dz * dz <= 2.25D;
+    }
+
     private boolean isHologram(Entity entity) {
         if (entity == null || !entity.getPersistentDataContainer().has(hologramKey, PersistentDataType.BYTE)) {
             return false;
