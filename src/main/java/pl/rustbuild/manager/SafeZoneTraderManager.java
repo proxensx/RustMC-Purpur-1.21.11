@@ -3,6 +3,9 @@ package pl.rustbuild.manager;
 import net.kyori.adventure.text.Component;
 import org.bukkit.*;
 import org.bukkit.block.Block;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
@@ -12,13 +15,18 @@ import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerItemDamageEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import pl.rustbuild.RustBuildPlugin;
@@ -28,7 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-public final class SafeZoneTraderManager implements Listener {
+public final class SafeZoneTraderManager implements Listener, CommandExecutor {
 
     private static final String SHOP_TITLE =
             ChatColor.DARK_GRAY + "Safe Zone " + ChatColor.GOLD + "» " + ChatColor.YELLOW + "Handlarz";
@@ -37,6 +45,8 @@ public final class SafeZoneTraderManager implements Listener {
     private final RustBuildPlugin plugin;
     private final NamespacedKey vendorKey;
     private final NamespacedKey hologramKey;
+    private final NamespacedKey magicPickaxeKey;
+    private final NamespacedKey brokenPickaxeKey;
 
     private Villager vendor;
     private TextDisplay hologram;
@@ -45,6 +55,8 @@ public final class SafeZoneTraderManager implements Listener {
         this.plugin = plugin;
         this.vendorKey = new NamespacedKey(plugin, "safezone_trader");
         this.hologramKey = new NamespacedKey(plugin, "safezone_trader_hologram");
+        this.magicPickaxeKey = new NamespacedKey(plugin, "magic_pickaxe");
+        this.brokenPickaxeKey = new NamespacedKey(plugin, "magic_pickaxe_broken");
     }
 
     public void start() {
@@ -239,8 +251,174 @@ public final class SafeZoneTraderManager implements Listener {
         meta.addEnchant(Enchantment.EFFICIENCY, 6, true);
         meta.addEnchant(Enchantment.UNBREAKING, 1, true);
         meta.addEnchant(Enchantment.FORTUNE, 1, true);
+        meta.getPersistentDataContainer().set(magicPickaxeKey, PersistentDataType.BYTE, (byte) 1);
+        meta.getPersistentDataContainer().remove(brokenPickaxeKey);
         item.setItemMeta(meta);
         return item;
+    }
+
+    public boolean isMagicPickaxe(ItemStack item) {
+        if (item == null || item.getType() != Material.NETHERITE_PICKAXE || !item.hasItemMeta()) return false;
+        ItemMeta meta = item.getItemMeta();
+
+        Byte tag = meta.getPersistentDataContainer().get(magicPickaxeKey, PersistentDataType.BYTE);
+        if (tag != null && tag == (byte) 1) return true;
+
+        // Migracja kilofow kupionych przed dodaniem PDC.
+        return java.util.Objects.equals(
+                meta.displayName(),
+                Text.mini("<gradient:#a855f7:#22d3ee><bold>MAGICZNY KILOF</bold></gradient>")
+        );
+    }
+
+    public boolean isBrokenMagicPickaxe(ItemStack item) {
+        if (!isMagicPickaxe(item)) return false;
+        Byte broken = item.getItemMeta().getPersistentDataContainer()
+                .get(brokenPickaxeKey, PersistentDataType.BYTE);
+        return broken != null && broken == (byte) 1;
+    }
+
+    public void breakMagicPickaxe(Player player, ItemStack item) {
+        if (player == null || !isMagicPickaxe(item)) return;
+
+        ItemMeta meta = item.getItemMeta();
+        meta.getPersistentDataContainer().set(magicPickaxeKey, PersistentDataType.BYTE, (byte) 1);
+        meta.getPersistentDataContainer().set(brokenPickaxeKey, PersistentDataType.BYTE, (byte) 1);
+
+        if (meta instanceof Damageable damageable) {
+            damageable.setDamage(Math.max(0, item.getType().getMaxDurability() - 1));
+        }
+
+        List<Component> lore = new ArrayList<Component>();
+        lore.add(Text.mini("<red><bold>ZNISZCZONY</bold></red>"));
+        lore.add(Text.mini("<gray>Nie moze kopac, dopoki go nie naprawisz.</gray>"));
+        lore.add(Text.mini("<yellow>/naprawkilof</yellow>"));
+        meta.lore(lore);
+
+        item.setItemMeta(meta);
+        player.getInventory().setItemInMainHand(item);
+        player.updateInventory();
+        player.playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 0.9F, 0.85F);
+        showBrokenPickaxeWarning(player);
+    }
+
+    public void showBrokenPickaxeWarning(Player player) {
+        if (player == null) return;
+        player.sendTitle(
+                ChatColor.RED + "" + ChatColor.BOLD + "KILOF ZNISZCZONY",
+                ChatColor.YELLOW + "Napraw go komenda " + ChatColor.GOLD + "/naprawkilof",
+                0,
+                30,
+                8
+        );
+        player.playSound(player.getLocation(), Sound.BLOCK_ANVIL_LAND, 0.35F, 1.45F);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void blockBrokenPickaxeDamage(BlockDamageEvent event) {
+        ItemStack held = event.getPlayer().getInventory().getItemInMainHand();
+        if (!isBrokenMagicPickaxe(held)) return;
+        event.setCancelled(true);
+        showBrokenPickaxeWarning(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void blockBrokenPickaxeBreak(BlockBreakEvent event) {
+        ItemStack held = event.getPlayer().getInventory().getItemInMainHand();
+        if (!isBrokenMagicPickaxe(held)) return;
+        event.setCancelled(true);
+        event.setExpToDrop(0);
+        showBrokenPickaxeWarning(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void preserveMagicPickaxe(PlayerItemDamageEvent event) {
+        ItemStack item = event.getItem();
+        if (!isMagicPickaxe(item)) return;
+
+        if (isBrokenMagicPickaxe(item)) {
+            event.setCancelled(true);
+            return;
+        }
+
+        ItemMeta meta = item.getItemMeta();
+        if (!(meta instanceof Damageable damageable)) return;
+
+        int max = item.getType().getMaxDurability();
+        if (max <= 0) return;
+
+        if (damageable.getDamage() + Math.max(1, event.getDamage()) >= max) {
+            event.setCancelled(true);
+            breakMagicPickaxe(event.getPlayer(), item);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void blockVanillaAnvilRepair(PrepareAnvilEvent event) {
+        ItemStack first = event.getInventory().getFirstItem();
+        ItemStack second = event.getInventory().getSecondItem();
+        if (isMagicPickaxe(first) || isMagicPickaxe(second)) {
+            event.setResult(null);
+        }
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!command.getName().equalsIgnoreCase("naprawkilof")) return false;
+
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage("Ta komenda jest tylko dla graczy.");
+            return true;
+        }
+
+        ItemStack item = player.getInventory().getItemInMainHand();
+        if (!isMagicPickaxe(item)) {
+            player.sendMessage(ChatColor.RED + "Musisz trzymac MAGICZNY KILOF w rece.");
+            return true;
+        }
+
+        if (!isBrokenMagicPickaxe(item)) {
+            player.sendMessage(ChatColor.YELLOW + "Ten MAGICZNY KILOF nie jest zniszczony.");
+            return true;
+        }
+
+        int emeraldCost = 32;
+        int levelCost = 30;
+
+        if (count(player, Material.EMERALD) < emeraldCost) {
+            player.sendMessage(ChatColor.RED + "Naprawa wymaga " + ChatColor.GREEN + emeraldCost
+                    + " emeraldow" + ChatColor.RED + ".");
+            return true;
+        }
+
+        if (player.getLevel() < levelCost) {
+            player.sendMessage(ChatColor.RED + "Naprawa wymaga " + ChatColor.GOLD + levelCost
+                    + " poziomow EXP" + ChatColor.RED + ".");
+            return true;
+        }
+
+        take(player, Material.EMERALD, emeraldCost);
+        player.setLevel(player.getLevel() - levelCost);
+
+        ItemMeta meta = item.getItemMeta();
+        meta.getPersistentDataContainer().set(magicPickaxeKey, PersistentDataType.BYTE, (byte) 1);
+        meta.getPersistentDataContainer().remove(brokenPickaxeKey);
+        if (meta instanceof Damageable damageable) damageable.setDamage(0);
+        meta.lore(new ArrayList<Component>());
+        item.setItemMeta(meta);
+
+        player.getInventory().setItemInMainHand(item);
+        player.updateInventory();
+        player.playSound(player.getLocation(), Sound.BLOCK_ANVIL_USE, 1.0F, 1.15F);
+        player.sendTitle(
+                ChatColor.GREEN + "" + ChatColor.BOLD + "KILOF NAPRAWIONY",
+                ChatColor.GRAY + "Koszt: " + ChatColor.GREEN + emeraldCost + " emeraldow"
+                        + ChatColor.DARK_GRAY + " + " + ChatColor.GOLD + levelCost + " lvli",
+                5,
+                35,
+                10
+        );
+        return true;
     }
 
     private int price() {
