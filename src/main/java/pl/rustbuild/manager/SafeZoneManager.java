@@ -92,7 +92,7 @@ public final class SafeZoneManager implements Listener {
 
         if (visualBorderEnabled) {
             visualBorder = Bukkit.createWorldBorder();
-            visualBorder.setCenter(centerX + 0.5D, centerZ + 0.5D);
+            visualBorder.setCenter(centerX, centerZ);
             visualBorder.setSize(radius * 2.0D);
             visualBorder.setWarningDistance(0);
             visualBorder.setWarningTime(0);
@@ -111,17 +111,21 @@ public final class SafeZoneManager implements Listener {
 
     public boolean isInside(Location location) {
         if (location == null || location.getWorld() == null) return false;
-        return isInside(location.getWorld(), location.getBlockX(), location.getBlockZ());
+        if (!location.getWorld().getName().equalsIgnoreCase(worldName)) return false;
+        double dx = Math.abs(location.getX() - centerX);
+        double dz = Math.abs(location.getZ() - centerZ);
+        return dx <= radius && dz <= radius;
     }
 
     public boolean isInside(Block block) {
-        return block != null && isInside(block.getWorld(), block.getX(), block.getZ());
+        if (block == null) return false;
+        return isInside(block.getWorld(), block.getX(), block.getZ());
     }
 
     public boolean isInside(World world, int x, int z) {
         if (world == null || !world.getName().equalsIgnoreCase(worldName)) return false;
-        long dx = Math.abs((long) x - centerX);
-        long dz = Math.abs((long) z - centerZ);
+        double dx = Math.abs((x + 0.5D) - centerX);
+        double dz = Math.abs((z + 0.5D) - centerZ);
         return dx <= radius && dz <= radius;
     }
 
@@ -132,13 +136,16 @@ public final class SafeZoneManager implements Listener {
      */
     public boolean isInsideBuildBuffer(Location location) {
         if (location == null || location.getWorld() == null) return false;
-        return isInsideBuildBuffer(location.getWorld(), location.getBlockX(), location.getBlockZ());
+        if (!location.getWorld().getName().equalsIgnoreCase(worldName)) return false;
+        double dx = Math.abs(location.getX() - centerX);
+        double dz = Math.abs(location.getZ() - centerZ);
+        return dx <= noBuildRadius && dz <= noBuildRadius;
     }
 
     public boolean isInsideBuildBuffer(World world, int x, int z) {
         if (world == null || !world.getName().equalsIgnoreCase(worldName)) return false;
-        long dx = Math.abs((long) x - centerX);
-        long dz = Math.abs((long) z - centerZ);
+        double dx = Math.abs((x + 0.5D) - centerX);
+        double dz = Math.abs((z + 0.5D) - centerZ);
         return dx <= noBuildRadius && dz <= noBuildRadius;
     }
 
@@ -245,8 +252,8 @@ public final class SafeZoneManager implements Listener {
     }
 
     private double distanceToSafeZoneEdge(Location location) {
-        double localX = Math.abs(location.getX() - (centerX + 0.5D));
-        double localZ = Math.abs(location.getZ() - (centerZ + 0.5D));
+        double localX = Math.abs(location.getX() - centerX);
+        double localZ = Math.abs(location.getZ() - centerZ);
         return Math.max(0.0D, radius - Math.max(localX, localZ));
     }
 
