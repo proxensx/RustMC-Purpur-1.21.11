@@ -35,8 +35,10 @@ import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -61,6 +63,7 @@ public final class SafeZoneManager implements Listener {
     private final boolean bossBarEnabled;
 
     private final Map<UUID, BossBar> bars = new HashMap<UUID, BossBar>();
+    private final Set<UUID> insidePlayers = new HashSet<UUID>();
     private BukkitTask hudTask;
 
     public SafeZoneManager(RustBuildPlugin plugin) {
@@ -117,7 +120,9 @@ public final class SafeZoneManager implements Listener {
     }
 
     public void startHud() {
-        if (!bossBarEnabled || hudTask != null) return;
+        if (hudTask != null) return;
+        // Task odpowiada tez za jednorazowy title przy przekroczeniu granicy,
+        // dlatego dziala nawet gdy bossbar jest wylaczony w configu.
         hudTask = Bukkit.getScheduler().runTaskTimer(plugin, this::updateHud, 10L, 10L);
     }
 
@@ -133,17 +138,35 @@ public final class SafeZoneManager implements Listener {
         }
 
         for (Player player : Bukkit.getOnlinePlayers()) {
+            UUID uuid = player.getUniqueId();
+
             if (!isInside(player.getLocation())) {
+                insidePlayers.remove(uuid);
                 hide(player);
                 continue;
             }
 
-            BossBar bar = bars.get(player.getUniqueId());
+            if (insidePlayers.add(uuid)) {
+                player.sendTitle(
+                        ChatColor.GREEN + "" + ChatColor.BOLD + "WKROCZYLES NA TEREN SAFEZONE",
+                        ChatColor.RED + "" + ChatColor.BOLD + "PVP OFF",
+                        8,
+                        42,
+                        10
+                );
+            }
+
+            if (!bossBarEnabled) {
+                hide(player);
+                continue;
+            }
+
+            BossBar bar = bars.get(uuid);
             String title = ChatColor.GREEN + "Jestes w Safe Zone" + ChatColor.DARK_GRAY + " | " + ChatColor.RED + "PVP OFF";
             if (bar == null) {
                 bar = Bukkit.createBossBar(title, BarColor.GREEN, BarStyle.SOLID);
                 bar.addPlayer(player);
-                bars.put(player.getUniqueId(), bar);
+                bars.put(uuid, bar);
             }
             bar.setTitle(title);
             bar.setColor(BarColor.GREEN);
@@ -160,6 +183,7 @@ public final class SafeZoneManager implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
+        insidePlayers.remove(event.getPlayer().getUniqueId());
         hide(event.getPlayer());
     }
 
@@ -300,5 +324,6 @@ public final class SafeZoneManager implements Listener {
         }
         for (BossBar bar : bars.values()) bar.removeAll();
         bars.clear();
+        insidePlayers.clear();
     }
 }
