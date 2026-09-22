@@ -475,7 +475,7 @@ public final class RockManager implements Listener {
         );
         int largeMinBlocks = Math.max(
                 16,
-                plugin.getConfig().getInt("rocks.large-min-blocks", 90)
+                plugin.getConfig().getInt("rocks.large-min-blocks", 120)
         );
 
         // Naturalne skalki z RustWorldGen maja bardzo rozne ksztalty.
