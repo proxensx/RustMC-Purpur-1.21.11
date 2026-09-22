@@ -105,9 +105,9 @@ public final class SafeZoneTraderManager implements Listener {
         }
 
         int configuredY = plugin.getConfig().getInt("safe-zone-trader.y", -1);
-        int groundY = configuredY >= world.getMinHeight()
-                ? configuredY - 1
-                : findGroundY(world, x, z);
+        int groundY = configuredY == -1
+                ? findGroundY(world, x, z)
+                : Math.max(world.getMinHeight(), Math.min(world.getMaxHeight() - 2, configuredY - 1));
 
         Location spawn = new Location(world, x + 0.5D, groundY + 1.0D, z + 0.5D, 180.0F, 0.0F);
 
