@@ -68,6 +68,7 @@ public final class CraftingManager {
     private final CraftRecipe cupboard;
     private final CraftRecipe furnace;
     private final CraftRecipe chest;
+    private final CraftRecipe door;
     private final CraftRecipe enchantingTable;
     private final CraftRecipe pumpkinPie;
     private final CraftRecipe anvil;
@@ -123,6 +124,10 @@ public final class CraftingManager {
 
         chest = new CraftRecipe("Skrzynka", Material.CHEST, Material.OAK_LOG, 20, 60, new ItemFactory() {
             public ItemStack create() { return new ItemStack(Material.CHEST); }
+        });
+
+        door = new CraftRecipe("Drzwi", Material.IRON_DOOR, Material.IRON_INGOT, 10, 80, new ItemFactory() {
+            public ItemStack create() { return DoorListener.createDoorItem(); }
         });
 
         enchantingTable = new CraftRecipe("Enchanting Table", Material.ENCHANTING_TABLE, Material.DIAMOND, 5, 120, new ItemFactory() {
@@ -279,7 +284,7 @@ public final class CraftingManager {
 
         // Srodek GUI zmienia sie po wybraniu kategorii.
         if (category == 0) {
-            CraftRecipe[] rs = {plan, hammer, cupboard, furnace, chest, enchantingTable, pumpkinPie, anvil, bed, researchTable};
+            CraftRecipe[] rs = {plan, hammer, cupboard, furnace, chest, door, enchantingTable, pumpkinPie, anvil, bed, researchTable};
             putRecipes(inv, p, rs);
         } else if (category == 1) {
             // Narzedzia w czytelnych rzedach: drewno -> kamien -> zelazo -> diament.
@@ -498,7 +503,7 @@ public final class CraftingManager {
             if (slot == 7) { openCategory(p, 2); return; }
             if (slot == 53) { openQueue(p); return; }
 
-            CraftRecipe[] all = {plan, hammer, cupboard, furnace, chest, enchantingTable, pumpkinPie, anvil, bed, researchTable,
+            CraftRecipe[] all = {plan, hammer, cupboard, furnace, chest, door, enchantingTable, pumpkinPie, anvil, bed, researchTable,
                     woodPickaxe, stonePickaxe, ironPickaxe, diamondPickaxe,
                     woodAxe, stoneAxe, ironAxe, diamondAxe,
                     woodHoe, stoneHoe, ironHoe, diamondHoe,
