@@ -133,6 +133,24 @@ public final class RockManager implements Listener {
     }
 
     private boolean isRock(Block b) {
+        return b != null && isRockMaterial(b.getType());
+    }
+
+    private boolean isRockMaterial(Material type) {
+        return type == Material.STONE
+                || type == Material.ANDESITE
+                || type == Material.GRANITE
+                || type == Material.BLACKSTONE
+                || type == Material.TUFF
+                || type == Material.COBBLED_DEEPSLATE;
+    }
+
+    /**
+     * Naturalne skalki z RustWorldGen sa nadal STONE-only.
+     * Szersza lista materialow sluzy crafted skalkom graczy, ale nie moze
+     * sprawic, ze losowy andesite/granite z mapy stanie sie automatycznie nodem.
+     */
+    private boolean isNaturalRock(Block b) {
         return b != null && b.getType() == Material.STONE;
     }
 
@@ -712,7 +730,7 @@ public final class RockManager implements Listener {
             return null;
         }
 
-        if (isRock(b)
+        if (isNaturalRock(b)
                 && plugin.getConfig().getBoolean(
                 "rocks.auto-detect",
                 true)) {
@@ -749,6 +767,20 @@ public final class RockManager implements Listener {
     public boolean registerPlacedRock(Collection<Location> locations, boolean large) {
         if (locations == null || locations.isEmpty()) return false;
 
+        Map<Location, Material> blocks = new LinkedHashMap<Location, Material>();
+        for (Location location : locations) {
+            if (location != null) blocks.put(location, Material.STONE);
+        }
+        return registerPlacedRock(blocks, large);
+    }
+
+    /**
+     * Wersja uzywana przez crafted skalki. Material kazdego bloku pochodzi
+     * dokladnie z preview, wiec po PPM gracz dostaje 1:1 ten sam model.
+     */
+    public boolean registerPlacedRock(Map<Location, Material> blocks, boolean large) {
+        if (blocks == null || blocks.isEmpty()) return false;
+
         int smallHp = Math.max(
                 1,
                 plugin.getConfig().getInt("rocks.small-hp", 20000)
@@ -763,18 +795,22 @@ public final class RockManager implements Listener {
         node.max = large ? largeHp : smallHp;
         node.hp = node.max;
 
-        for (Location location : locations) {
+        for (Map.Entry<Location, Material> entry : blocks.entrySet()) {
+            Location location = entry.getKey();
             if (location == null || location.getWorld() == null) continue;
 
+            Material material = entry.getValue();
+            if (!isRockMaterial(material)) material = Material.STONE;
+
             Block block = location.getBlock();
-            block.setType(Material.STONE, false);
+            block.setType(material, false);
 
             Location stored = block.getLocation();
             node.blocks.add(stored);
             at.put(key(stored), node);
 
-            // Gdy w tym miejscu kiedys stal zwykly player-placed STONE,
-            // legalna crafted skalka ma pierwszenstwo.
+            // Legalna crafted skalka ma pierwszenstwo przed zwyklym
+            // player-placed kamieniem w tym samym miejscu.
             placed.remove(key(stored));
             rejected.remove(key(stored));
         }
