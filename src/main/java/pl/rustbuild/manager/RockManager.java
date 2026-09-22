@@ -24,6 +24,9 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.enchantments.Enchantment;
 
 import java.io.File;
 import java.io.IOException;
@@ -882,6 +885,7 @@ public final class RockManager implements Listener {
         String hit = null;
         if (player.getGameMode() != GameMode.CREATIVE) {
             hit = plugin.drops().handleRockDrop(player);
+            damageMiningTool(player, NodeType.ROCK);
         }
 
         if (node.hp <= 0) {
@@ -921,6 +925,7 @@ public final class RockManager implements Listener {
         String hit = null;
         if (player.getGameMode() != GameMode.CREATIVE) {
             hit = plugin.drops().handleTreeDrop(player);
+            damageMiningTool(player, NodeType.TREE);
         }
 
         if (node.hp <= 0) {
@@ -932,6 +937,56 @@ public final class RockManager implements Listener {
         } else {
             showHealth(player, node, hit);
         }
+    }
+
+    /**
+     * BlockBreakEvent noda jest anulowany, wiec vanilla nie zuzywa narzedzia.
+     * Replikujemy tu durability dla poprawnego narzedzia:
+     * kilof -> skala, siekiera -> drzewo. Unbreaking zachowuje vanilla szanse.
+     */
+    private void damageMiningTool(Player player, NodeType nodeType) {
+        if (player == null || player.getGameMode() == GameMode.CREATIVE) return;
+
+        ItemStack item = player.getInventory().getItemInMainHand();
+        if (item == null || item.getType() == Material.AIR) return;
+
+        String name = item.getType().name();
+        boolean correctTool;
+
+        if (nodeType == NodeType.ROCK) {
+            correctTool = name.endsWith("_PICKAXE");
+        } else {
+            correctTool = name.endsWith("_AXE") && !name.endsWith("_PICKAXE");
+        }
+
+        if (!correctTool) return;
+
+        ItemMeta meta = item.getItemMeta();
+        if (!(meta instanceof Damageable damageable)) return;
+        if (meta.isUnbreakable()) return;
+
+        int unbreaking = Math.max(0, item.getEnchantmentLevel(Enchantment.UNBREAKING));
+
+        // Dla narzedzi vanilla: szansa na zuzycie 1/(poziom Unbreaking + 1).
+        if (unbreaking > 0 && random.nextInt(unbreaking + 1) != 0) {
+            return;
+        }
+
+        int maxDurability = item.getType().getMaxDurability();
+        if (maxDurability <= 0) return;
+
+        int nextDamage = damageable.getDamage() + 1;
+
+        if (nextDamage >= maxDurability) {
+            player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
+            player.playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 0.9F, 1.0F);
+            player.updateInventory();
+            return;
+        }
+
+        damageable.setDamage(nextDamage);
+        item.setItemMeta(meta);
+        player.getInventory().setItemInMainHand(item);
     }
 
     // =========================================================
