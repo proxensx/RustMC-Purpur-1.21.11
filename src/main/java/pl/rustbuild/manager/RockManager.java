@@ -978,9 +978,14 @@ public final class RockManager implements Listener {
         int nextDamage = damageable.getDamage() + 1;
 
         if (nextDamage >= maxDurability) {
-            player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
-            player.playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 0.9F, 1.0F);
-            player.updateInventory();
+            if (plugin.safeZoneTrader() != null
+                    && plugin.safeZoneTrader().isMagicPickaxe(item)) {
+                plugin.safeZoneTrader().breakMagicPickaxe(player, item);
+            } else {
+                player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
+                player.playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 0.9F, 1.0F);
+                player.updateInventory();
+            }
             return;
         }
 
