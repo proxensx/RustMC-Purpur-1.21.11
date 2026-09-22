@@ -904,15 +904,21 @@ public enum PieceType {
                                     || l == 2)) {
 
                                 if (this == DOORWAY) {
-                                    byte doorData = (byte) (((rot + 3) & 3) | (l == 2 ? 8 : 0));
-
+                                    /*
+                                     * Doorway nie stawia juz drzwi automatycznie.
+                                     * Dwa AIR BlockSpecy sa logicznymi slotami drzwi:
+                                     * - zachowuja occupancy konstrukcji,
+                                     * - pozwalaja DoorListenerowi rozpoznac jedyne
+                                     *   miejsca, w ktorych wolno postawic crafted "Drzwi",
+                                     * - same nie sa renderowane przez BuildManager.
+                                     */
                                     out.add(
                                             new BlockSpec(
                                                     wx,
                                                     y + l,
                                                     wz,
-                                                    Material.IRON_DOOR,
-                                                    doorData)
+                                                    Material.AIR,
+                                                    (byte) 0)
                                     );
                                 } else {
                                     // Dwa plotki jeden nad drugim, identyczny otwor jak Doorway.
