@@ -97,10 +97,10 @@ safe-zone:
   center-x: 0
   center-z: 0
   # Wlasciwa strefa PVP OFF / ochrony blokow. Lekko wieksza od poprzedniej.
-  radius: 64
+  radius: 76
   # Rustowych konstrukcji i Szaf nie mozna stawiac jeszcze kawalek dalej,
   # zeby bazy nie przyklejaly sie bezposrednio do murow Outpostu.
-  no-build-radius: 120
+  no-build-radius: 132
   bossbar: true
 
 # ==================================================
