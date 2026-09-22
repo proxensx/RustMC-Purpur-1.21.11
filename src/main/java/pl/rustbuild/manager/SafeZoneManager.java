@@ -64,6 +64,9 @@ public final class SafeZoneManager implements Listener {
     private final int noBuildRadius;
     private final long noBuildRadiusSquared;
     private final boolean bossBarEnabled;
+    private final boolean visualBorderEnabled;
+    private final double visualBorderViewDistance;
+    private final double visualBorderHeight;
 
     private final Map<UUID, BossBar> bars = new HashMap<UUID, BossBar>();
     private final Set<UUID> insidePlayers = new HashSet<UUID>();
@@ -79,6 +82,11 @@ public final class SafeZoneManager implements Listener {
         this.noBuildRadius = Math.max(radius, plugin.getConfig().getInt("safe-zone.no-build-radius", 132));
         this.noBuildRadiusSquared = (long) noBuildRadius * (long) noBuildRadius;
         this.bossBarEnabled = plugin.getConfig().getBoolean("safe-zone.bossbar", true);
+        this.visualBorderEnabled = plugin.getConfig().getBoolean("safe-zone.visual-border.enabled", true);
+        this.visualBorderViewDistance = Math.max(8.0D,
+                plugin.getConfig().getDouble("safe-zone.visual-border.view-distance", 32.0D));
+        this.visualBorderHeight = Math.max(4.0D,
+                plugin.getConfig().getDouble("safe-zone.visual-border.height", 12.0D));
     }
 
     public int radius() {
@@ -143,6 +151,8 @@ public final class SafeZoneManager implements Listener {
         for (Player player : Bukkit.getOnlinePlayers()) {
             UUID uuid = player.getUniqueId();
 
+            renderVisualBorder(player);
+
             if (!isInside(player.getLocation())) {
                 if (insidePlayers.remove(uuid)) {
                     player.sendTitle(
@@ -184,6 +194,67 @@ public final class SafeZoneManager implements Listener {
             bar.setStyle(BarStyle.SOLID);
             bar.setProgress(1.0D);
             bar.setVisible(true);
+        }
+    }
+
+    /**
+     * Wizualna, przepuszczalna granica Safe Zone.
+     *
+     * Nie korzystamy z vanilla WorldBorder, bo ten blokowalby fizycznie wyjscie.
+     * Zamiast tego renderujemy graczowi tylko pobliski fragment pionowej sciany
+     * z czasteczek dokladnie na promieniu Safe Zone.
+     */
+    private void renderVisualBorder(Player player) {
+        if (!visualBorderEnabled || player == null || !player.isOnline()) return;
+        World world = player.getWorld();
+        if (!world.getName().equalsIgnoreCase(worldName)) return;
+
+        Location loc = player.getLocation();
+        double dx = loc.getX() - centerX;
+        double dz = loc.getZ() - centerZ;
+        double distance = Math.sqrt(dx * dx + dz * dz);
+
+        if (Math.abs(distance - radius) > visualBorderViewDistance) return;
+
+        double playerAngle = Math.atan2(dz, dx);
+        double angularHalfWidth = Math.toRadians(48.0D);
+        double angularStep = Math.toRadians(4.0D);
+
+        double baseY = Math.max(
+                world.getMinHeight() + 1.0D,
+                loc.getY() - 4.0D
+        );
+        double topY = Math.min(
+                world.getMaxHeight() - 1.0D,
+                baseY + visualBorderHeight
+        );
+
+        Particle.DustOptions dust = new Particle.DustOptions(
+                Color.fromRGB(70, 220, 255),
+                1.05F
+        );
+
+        for (double angle = playerAngle - angularHalfWidth;
+             angle <= playerAngle + angularHalfWidth;
+             angle += angularStep) {
+
+            double x = centerX + Math.cos(angle) * radius;
+            double z = centerZ + Math.sin(angle) * radius;
+
+            for (double y = baseY; y <= topY; y += 1.35D) {
+                player.spawnParticle(
+                        Particle.DUST,
+                        x,
+                        y,
+                        z,
+                        1,
+                        0.0D,
+                        0.0D,
+                        0.0D,
+                        0.0D,
+                        dust
+                );
+            }
         }
     }
 
