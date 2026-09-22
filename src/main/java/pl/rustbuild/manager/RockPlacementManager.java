@@ -5,6 +5,7 @@ import pl.rustbuild.model.Structure;
 import pl.rustbuild.util.ActionBar;
 
 import org.bukkit.ChatColor;
+import org.bukkit.Color;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -24,6 +25,8 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Transformation;
+import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -37,9 +40,10 @@ import java.util.concurrent.ThreadLocalRandom;
  * Crafted resource rocks:
  * - POLISHED_GRANITE = Mala Skalka
  * - POLISHED_ANDESITE = Duza Skalka
- * - po wzieciu do reki gracz widzi prywatny preview 1:1 z PRAWDZIWYCH materialow,
- * - PPM stawia dokladnie ten sam model, ktory byl widoczny w preview,
- * - rozmiary sa regularne i szerokie; losuje sie glownie "skora" materialowa.
+ * - po wzieciu do reki gracz widzi prywatny holograficzny preview 1:1,
+ * - PPM stawia dokladnie ten sam model i te same materialy co preview,
+ * - kazda sztuka losuje jeden z 3 spojnych typow zloza,
+ * - uzywamy glownie blokow o zblizonym czasie kopania do zwyklego STONE.
  */
 public final class RockPlacementManager implements Listener {
 
@@ -50,6 +54,18 @@ public final class RockPlacementManager implements Listener {
     // Duza: 9x7 footprint, maksymalnie 4 bloki wysokosci.
     private static final List<int[]> SMALL_SHAPE = buildShape(false);
     private static final List<int[]> LARGE_SHAPE = buildShape(true);
+
+    private enum DepositStyle {
+        BLACK("Czarne zloze"),
+        GRANITE("Kamienno-granitowe"),
+        DIORITE("Kamienno-diorytowe");
+
+        final String label;
+
+        DepositStyle(String label) {
+            this.label = label;
+        }
+    }
 
     private final RustBuildPlugin plugin;
     private final Map<UUID, List<BlockDisplay>> previews = new HashMap<UUID, List<BlockDisplay>>();
@@ -161,9 +177,23 @@ public final class RockPlacementManager implements Listener {
                     entity.setPersistent(false);
                     entity.setInvulnerable(true);
                     entity.setVisibleByDefault(false);
+
+                    // Preview ma wygladac jak hologram modelu, a nie jak juz
+                    // postawione pelne bloki: lekko zmniejszamy kazdy voxel
+                    // i zostawiamy szczeliny miedzy nimi.
+                    Transformation transformation = entity.getTransformation();
+                    transformation.getTranslation().set(new Vector3f(0.07F, 0.07F, 0.07F));
+                    transformation.getScale().set(new Vector3f(0.86F, 0.86F, 0.86F));
+                    entity.setTransformation(transformation);
+
                     entity.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
                     entity.setShadowRadius(0.0F);
                     entity.setShadowStrength(0.0F);
+
+                    // Material dalej jest prawdziwy 1:1, a obrys tylko informuje
+                    // czy placement jest legalny.
+                    entity.setGlowing(true);
+                    entity.setGlowColorOverride(target.valid ? Color.LIME : Color.RED);
                 });
 
                 player.showEntity(plugin, display);
@@ -172,9 +202,17 @@ public final class RockPlacementManager implements Listener {
 
             previews.put(player.getUniqueId(), list);
 
-            if (!target.valid) {
-                ActionBar.send(player, ChatColor.RED + "Tu nie mozna postawic skalki.");
-            }
+            DepositStyle style = styleFor(seed);
+            ActionBar.send(
+                    player,
+                    (target.valid ? ChatColor.GREEN : ChatColor.RED)
+                            + "Podglad: "
+                            + ChatColor.WHITE + style.label
+                            + ChatColor.DARK_GRAY + " | "
+                            + (target.valid
+                            ? ChatColor.YELLOW + "PPM - postaw"
+                            : ChatColor.RED + "brak miejsca")
+            );
         }
     }
 
@@ -221,11 +259,14 @@ public final class RockPlacementManager implements Listener {
         // Nastepna sztuka z tego samego stacka dostanie nowa mieszanke materialow.
         clearPreview(player, true);
         player.playSound(target.base, Sound.BLOCK_STONE_PLACE, 1.0F, large ? 0.72F : 0.92F);
+        DepositStyle placedStyle = styleFor(seed);
         ActionBar.send(
                 player,
                 ChatColor.GREEN + (large
                         ? "Postawiono DUZA SKALKE - 50000 HP"
                         : "Postawiono MALA SKALKE - 20000 HP")
+                        + ChatColor.DARK_GRAY + " | "
+                        + ChatColor.WHITE + placedStyle.label
         );
     }
 
@@ -311,27 +352,54 @@ public final class RockPlacementManager implements Listener {
         return model;
     }
 
+    private DepositStyle styleFor(long seed) {
+        long mixed = mix(seed ^ 0xD1B54A32D192ED03L);
+        DepositStyle[] values = DepositStyle.values();
+        return values[(int) Math.floorMod(mixed, values.length)];
+    }
+
     private Material materialFor(long seed, int x, int y, int z, boolean large) {
+        DepositStyle style = styleFor(seed);
+
         long value = seed
                 ^ ((long) x * 0x9E3779B97F4A7C15L)
                 ^ ((long) y * 0xC2B2AE3D27D4EB4FL)
                 ^ ((long) z * 0x165667B19E3779F9L)
                 ^ (large ? 0x6A09E667F3BCC909L : 0xBB67AE8584CAA73BL);
 
+        int roll = (int) Math.floorMod(mix(value), 100L);
+
+        switch (style) {
+            case BLACK:
+                // Ciemne zloze: wszystkie bloki kopia sie bardzo podobnie
+                // do stone; brak cobbla/deepslate'a, ktore psuly tempo.
+                if (roll < 52) return Material.BLACKSTONE;
+                if (roll < 75) return Material.BASALT;
+                if (roll < 94) return Material.SMOOTH_BASALT;
+                return Material.GILDED_BLACKSTONE;
+
+            case GRANITE:
+                if (roll < 48) return Material.STONE;
+                if (roll < 76) return Material.GRANITE;
+                if (roll < 91) return Material.ANDESITE;
+                return Material.TUFF;
+
+            case DIORITE:
+            default:
+                if (roll < 48) return Material.STONE;
+                if (roll < 76) return Material.DIORITE;
+                if (roll < 91) return Material.ANDESITE;
+                return Material.TUFF;
+        }
+    }
+
+    private long mix(long value) {
         value ^= value >>> 30;
         value *= 0xBF58476D1CE4E5B9L;
         value ^= value >>> 27;
         value *= 0x94D049BB133111EBL;
         value ^= value >>> 31;
-
-        int roll = (int) Math.floorMod(value, 100L);
-
-        if (roll < 42) return Material.STONE;
-        if (roll < 64) return Material.ANDESITE;
-        if (roll < 77) return Material.GRANITE;
-        if (roll < 88) return Material.BLACKSTONE;
-        if (roll < 96) return Material.TUFF;
-        return Material.COBBLED_DEEPSLATE;
+        return value;
     }
 
     private static List<int[]> shape(boolean large) {
