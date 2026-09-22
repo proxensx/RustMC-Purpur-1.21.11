@@ -54,6 +54,7 @@ public final class AdminCommands implements CommandExecutor, TabCompleter {
         if (command.getName().equalsIgnoreCase("enchant")) return enchant(p, args);
         if (command.getName().equalsIgnoreCase("sethp")) return sethp(p, args);
         if (command.getName().equalsIgnoreCase("barylki")) return barrels(p, args);
+        if (command.getName().equalsIgnoreCase("szafatime")) return cupboardTime(p, args);
         if (command.getName().equalsIgnoreCase("tp")) return teleport(p, args);
         if (command.getName().equalsIgnoreCase("day")) return day(p);
         if (command.getName().equalsIgnoreCase("gamma")) return gamma(p);
@@ -158,7 +159,118 @@ public final class AdminCommands implements CommandExecutor, TabCompleter {
             for (String value : values) if (value.startsWith(start)) result.add(value);
             return result;
         }
+        if (command.getName().equalsIgnoreCase("szafatime") && args.length == 1) {
+            String start = args[0].toLowerCase(Locale.ENGLISH);
+            String[] values = {"0s", "5s", "10s", "30s", "1m", "5m", "1h30m"};
+            List<String> result = new ArrayList<String>();
+            for (String value : values) if (value.startsWith(start)) result.add(value);
+            return result;
+        }
         return Collections.emptyList();
+    }
+
+    private boolean cupboardTime(Player p, String[] args) {
+        if (args.length != 1) {
+            p.sendMessage(PREFIX + ChatColor.RED + "Uzycie: /szafatime <czas> "
+                    + ChatColor.GRAY + "np. 10s, 2m, 1h30m, 0s");
+            return true;
+        }
+
+        Long millis = parseDurationMillis(args[0]);
+        if (millis == null) {
+            p.sendMessage(PREFIX + ChatColor.RED + "Nieprawidlowy czas. "
+                    + ChatColor.GRAY + "Przyklady: 10s, 2m, 1h30m, 0s");
+            return true;
+        }
+
+        if (plugin.cupboards() == null) {
+            p.sendMessage(PREFIX + ChatColor.RED + "System Szaf nie jest gotowy.");
+            return true;
+        }
+
+        long actual = plugin.cupboards().setLookedAtUpkeep(p, millis);
+        if (actual < 0L) {
+            p.sendMessage(PREFIX + ChatColor.RED
+                    + "Musisz patrzec bezposrednio na aktywna Szafe (max 8 blokow).");
+            return true;
+        }
+
+        if (actual == 0L) {
+            p.sendMessage(PREFIX + ChatColor.GREEN
+                    + "Ustawiono czas Szafy na " + ChatColor.GOLD + "0s"
+                    + ChatColor.GRAY + " - powinna wygasnac przy najblizszym ticku systemu.");
+        } else {
+            p.sendMessage(PREFIX + ChatColor.GREEN
+                    + "Ustawiono pozostaly czas Szafy na "
+                    + ChatColor.GOLD + formatDurationShort(actual) + ChatColor.GREEN + ".");
+        }
+        return true;
+    }
+
+    private Long parseDurationMillis(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim().toLowerCase(Locale.ENGLISH).replace(" ", "");
+        if (s.isEmpty()) return null;
+
+        // Sama liczba = sekundy, wygodne do szybkich testow.
+        if (s.matches("\\d+")) {
+            try {
+                return Math.multiplyExact(Long.parseLong(s), 1000L);
+            } catch (Exception ex) {
+                return null;
+            }
+        }
+
+        long total = 0L;
+        int i = 0;
+        boolean found = false;
+
+        while (i < s.length()) {
+            int start = i;
+            while (i < s.length() && Character.isDigit(s.charAt(i))) i++;
+            if (start == i || i >= s.length()) return null;
+
+            long value;
+            try {
+                value = Long.parseLong(s.substring(start, i));
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+
+            char unit = s.charAt(i++);
+            long multiplier;
+            if (unit == 's') multiplier = 1000L;
+            else if (unit == 'm') multiplier = 60_000L;
+            else if (unit == 'h') multiplier = 3_600_000L;
+            else if (unit == 'd') multiplier = 86_400_000L;
+            else return null;
+
+            try {
+                total = Math.addExact(total, Math.multiplyExact(value, multiplier));
+            } catch (ArithmeticException ex) {
+                return null;
+            }
+            found = true;
+        }
+
+        return found ? total : null;
+    }
+
+    private String formatDurationShort(long millis) {
+        long seconds = Math.max(0L, (millis + 999L) / 1000L);
+        long days = seconds / 86400L;
+        seconds %= 86400L;
+        long hours = seconds / 3600L;
+        seconds %= 3600L;
+        long minutes = seconds / 60L;
+        seconds %= 60L;
+
+        StringBuilder out = new StringBuilder();
+        if (days > 0L) out.append(days).append("d ");
+        if (hours > 0L) out.append(hours).append("h ");
+        if (minutes > 0L) out.append(minutes).append("m ");
+        if (seconds > 0L || out.length() == 0) out.append(seconds).append("s");
+        return out.toString().trim();
     }
 
 
