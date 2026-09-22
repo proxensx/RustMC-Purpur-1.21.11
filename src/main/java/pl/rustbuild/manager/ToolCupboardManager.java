@@ -181,13 +181,19 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     }
 
     public boolean hasTerritory(Location location) {
-        return hasTerritory(location, 0.0D);
+        double radius = Math.max(1, plugin.getConfig().getInt("tool-cupboard.radius", 30));
+        for (String k : cupboards.keySet()) {
+            if (!validCupboard(k)) continue;
+            Location tc = parse(k);
+            if (tc.getWorld().equals(location.getWorld()) && tc.distanceSquared(location) <= radius * radius) return true;
+        }
+        return false;
     }
 
     /**
-     * Czy punkt lezy na terenie aktywnej Szafy lub maksymalnie extraBuffer
-     * blokow poza jej granica. Uzywane m.in. przez losowy respawn, zeby
-     * gracz nie pojawial sie ani w bazie, ani praktycznie pod jej sciana.
+     * Specjalny check 2D (X/Z) dla losowego spawnu. Teren TC jest traktowany
+     * jak cylinder na calej wysokosci swiata, wiec roznica Y nigdy nie pozwoli
+     * zrespic gracza wewnatrz bazy. extraBuffer dodaje zapas poza granica TC.
      */
     public boolean hasTerritory(Location location, double extraBuffer) {
         if (location == null || location.getWorld() == null) return false;
@@ -200,7 +206,10 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             if (!validCupboard(k)) continue;
             Location tc = parse(k);
             if (tc == null || !tc.getWorld().equals(location.getWorld())) continue;
-            if (tc.distanceSquared(location) <= protectedRadiusSq) return true;
+
+            double dx = tc.getX() - location.getX();
+            double dz = tc.getZ() - location.getZ();
+            if (dx * dx + dz * dz <= protectedRadiusSq) return true;
         }
         return false;
     }
