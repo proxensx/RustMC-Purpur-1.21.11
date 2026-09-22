@@ -10,11 +10,16 @@ import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 
 /** Proste prywatne wiadomosci gracz <-> gracz. */
 public final class PrivateMessageCommand implements CommandExecutor, TabCompleter {
+    private final Map<UUID, UUID> lastConversation =
+            new HashMap<UUID, UUID>();
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
@@ -24,30 +29,72 @@ public final class PrivateMessageCommand implements CommandExecutor, TabComplete
         }
 
         Player from = (Player) sender;
+        boolean reply = command.getName().equalsIgnoreCase("r")
+                || label.equalsIgnoreCase("r");
 
-        if (args.length < 2) {
-            from.sendMessage(ChatColor.RED + "Uzycie: /msg <gracz> <wiadomosc>");
-            return true;
-        }
+        Player to;
+        int messageStart;
 
-        Player to = Bukkit.getPlayerExact(args[0]);
-        if (to == null || !to.isOnline()) {
-            from.sendMessage(ChatColor.RED + "Ten gracz nie jest online.");
-            return true;
-        }
+        if (reply) {
+            if (args.length < 1) {
+                from.sendMessage(ChatColor.RED + "Uzycie: /r <wiadomosc>");
+                return true;
+            }
 
-        if (to.getUniqueId().equals(from.getUniqueId())) {
-            from.sendMessage(ChatColor.RED + "Nie mozesz wyslac wiadomosci do siebie.");
-            return true;
+            UUID targetId = lastConversation.get(from.getUniqueId());
+            if (targetId == null) {
+                from.sendMessage(ChatColor.RED + "Nie masz jeszcze komu odpowiedziec.");
+                return true;
+            }
+
+            to = Bukkit.getPlayer(targetId);
+            if (to == null || !to.isOnline()) {
+                from.sendMessage(ChatColor.RED + "Gracz, z ktorym ostatnio pisales, nie jest online.");
+                return true;
+            }
+
+            messageStart = 0;
+        } else {
+            if (args.length < 2) {
+                from.sendMessage(ChatColor.RED + "Uzycie: /msg <gracz> <wiadomosc>");
+                return true;
+            }
+
+            to = Bukkit.getPlayerExact(args[0]);
+            if (to == null || !to.isOnline()) {
+                from.sendMessage(ChatColor.RED + "Ten gracz nie jest online.");
+                return true;
+            }
+
+            if (to.getUniqueId().equals(from.getUniqueId())) {
+                from.sendMessage(ChatColor.RED + "Nie mozesz wyslac wiadomosci do siebie.");
+                return true;
+            }
+
+            messageStart = 1;
         }
 
         StringBuilder message = new StringBuilder();
-        for (int i = 1; i < args.length; i++) {
-            if (i > 1) message.append(' ');
+        for (int i = messageStart; i < args.length; i++) {
+            if (i > messageStart) message.append(' ');
             message.append(args[i]);
         }
 
-        String text = message.toString();
+        String text = message.toString().trim();
+        if (text.isEmpty()) {
+            from.sendMessage(ChatColor.RED + (reply
+                    ? "Uzycie: /r <wiadomosc>"
+                    : "Uzycie: /msg <gracz> <wiadomosc>"));
+            return true;
+        }
+
+        sendPrivateMessage(from, to, text);
+        return true;
+    }
+
+    private void sendPrivateMessage(Player from, Player to, String text) {
+        lastConversation.put(from.getUniqueId(), to.getUniqueId());
+        lastConversation.put(to.getUniqueId(), from.getUniqueId());
 
         from.sendMessage(
                 ChatColor.DARK_GRAY + "["
@@ -66,8 +113,6 @@ public final class PrivateMessageCommand implements CommandExecutor, TabComplete
                         + ChatColor.DARK_GRAY + "] "
                         + ChatColor.WHITE + text
         );
-
-        return true;
     }
 
     @Override
@@ -78,6 +123,11 @@ public final class PrivateMessageCommand implements CommandExecutor, TabComplete
             String[] args) {
 
         if (!(sender instanceof Player) || args.length != 1) {
+            return Collections.emptyList();
+        }
+
+        if (command.getName().equalsIgnoreCase("r")
+                || alias.equalsIgnoreCase("r")) {
             return Collections.emptyList();
         }
 
