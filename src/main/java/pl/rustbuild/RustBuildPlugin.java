@@ -509,7 +509,14 @@ public final class RustBuildPlugin extends JavaPlugin {
                 p.getInventory().addItem(createPlan());
                 p.getInventory().addItem(createHammer());
                 p.getInventory().addItem(ToolCupboardManager.createItem());
-                p.sendMessage(ChatColor.GREEN + "Otrzymales Building Plan, Mlotek i Szafe (TC).");
+                if (researchTables != null) {
+                    p.getInventory().addItem(researchTables.createItem());
+                }
+                p.getInventory().addItem(DoorListener.createDoorItem());
+                p.getInventory().addItem(RockPlacementManager.createSmallRockItem());
+                p.getInventory().addItem(RockPlacementManager.createLargeRockItem());
+                p.sendMessage(ChatColor.GREEN
+                        + "Otrzymales: Plan Budowy, Mlotek, Szafe, Stol Badawczy, Drzwi oraz obie Skalki.");
                 return true;
 
             case "piece":
