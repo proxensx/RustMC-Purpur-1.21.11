@@ -89,8 +89,8 @@ public final class SafeZoneManager implements Listener {
         this.noBuildRadiusSquared = (long) noBuildRadius * (long) noBuildRadius;
         this.bossBarEnabled = plugin.getConfig().getBoolean("safe-zone.bossbar", true);
         this.visualBorderEnabled = plugin.getConfig().getBoolean("safe-zone.visual-border.enabled", true);
-        this.borderPassDistance = Math.max(1.0D,
-                plugin.getConfig().getDouble("safe-zone.visual-border.pass-distance", 2.0D));
+        this.borderPassDistance = Math.max(0.20D,
+                plugin.getConfig().getDouble("safe-zone.visual-border.pass-distance", 0.45D));
         this.borderOutsideViewDistance = Math.max(8.0D,
                 plugin.getConfig().getDouble("safe-zone.visual-border.outside-view-distance", 48.0D));
 
@@ -345,8 +345,9 @@ public final class SafeZoneManager implements Listener {
     }
 
     /**
-     * PlayerMoveEvent przelicza border od razu przy ruchu, zeby przejscie
-     * przez krawedz bylo plynne z obu stron.
+     * PlayerMoveEvent przelicza border od razu przy ruchu. Border zostaje
+     * widoczny praktycznie do samego kontaktu (domyslnie 0.45 bloku od sciany),
+     * wiec gracz moze poczuc lekkie "oparcie" o granice, ale nadal przejdzie.
      */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onMove(PlayerMoveEvent event) {
