@@ -56,6 +56,8 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
         add("enchanting_table", "Enchanting Table", Material.ENCHANTING_TABLE, 2.5);
         add("anvil", "Kowadlo", Material.ANVIL, 4.0);
         add("door", "Drzwi", Material.IRON_DOOR, 6.0);
+        add("small_rock", "Mala Skalka", Material.POLISHED_GRANITE, 4.5);
+        add("large_rock", "Duza Skalka", Material.POLISHED_ANDESITE, 2.5);
         add("bed", "Lozko", Material.RED_BED, 6.0);
         add("research_table", "Stol Badawczy", Material.LECTERN, 3.5);
         load();
