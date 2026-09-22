@@ -140,9 +140,12 @@ public final class RockManager implements Listener {
         return type == Material.STONE
                 || type == Material.ANDESITE
                 || type == Material.GRANITE
-                || type == Material.BLACKSTONE
+                || type == Material.DIORITE
                 || type == Material.TUFF
-                || type == Material.COBBLED_DEEPSLATE;
+                || type == Material.BLACKSTONE
+                || type == Material.BASALT
+                || type == Material.SMOOTH_BASALT
+                || type == Material.GILDED_BLACKSTONE;
     }
 
     /**
