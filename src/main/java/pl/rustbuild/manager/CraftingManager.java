@@ -69,6 +69,8 @@ public final class CraftingManager {
     private final CraftRecipe furnace;
     private final CraftRecipe chest;
     private final CraftRecipe door;
+    private final CraftRecipe smallRock;
+    private final CraftRecipe largeRock;
     private final CraftRecipe enchantingTable;
     private final CraftRecipe pumpkinPie;
     private final CraftRecipe anvil;
@@ -128,6 +130,14 @@ public final class CraftingManager {
 
         door = new CraftRecipe("Drzwi", Material.IRON_DOOR, Material.IRON_INGOT, 10, 80, new ItemFactory() {
             public ItemStack create() { return DoorListener.createDoorItem(); }
+        });
+
+        smallRock = new CraftRecipe("Mala Skalka", Material.POLISHED_GRANITE, Material.COBBLESTONE, 64, 120, new ItemFactory() {
+            public ItemStack create() { return RockPlacementManager.createSmallRockItem(); }
+        });
+
+        largeRock = new CraftRecipe("Duza Skalka", Material.POLISHED_ANDESITE, Material.COBBLESTONE, 128, 240, new ItemFactory() {
+            public ItemStack create() { return RockPlacementManager.createLargeRockItem(); }
         });
 
         enchantingTable = new CraftRecipe("Enchanting Table", Material.ENCHANTING_TABLE, Material.DIAMOND, 5, 120, new ItemFactory() {
@@ -284,7 +294,7 @@ public final class CraftingManager {
 
         // Srodek GUI zmienia sie po wybraniu kategorii.
         if (category == 0) {
-            CraftRecipe[] rs = {plan, hammer, cupboard, furnace, chest, door, enchantingTable, pumpkinPie, anvil, bed, researchTable};
+            CraftRecipe[] rs = {plan, hammer, cupboard, furnace, chest, door, smallRock, largeRock, enchantingTable, pumpkinPie, anvil, bed, researchTable};
             putRecipes(inv, p, rs);
         } else if (category == 1) {
             // Narzedzia w czytelnych rzedach: drewno -> kamien -> zelazo -> diament.
@@ -503,7 +513,7 @@ public final class CraftingManager {
             if (slot == 7) { openCategory(p, 2); return; }
             if (slot == 53) { openQueue(p); return; }
 
-            CraftRecipe[] all = {plan, hammer, cupboard, furnace, chest, door, enchantingTable, pumpkinPie, anvil, bed, researchTable,
+            CraftRecipe[] all = {plan, hammer, cupboard, furnace, chest, door, smallRock, largeRock, enchantingTable, pumpkinPie, anvil, bed, researchTable,
                     woodPickaxe, stonePickaxe, ironPickaxe, diamondPickaxe,
                     woodAxe, stoneAxe, ironAxe, diamondAxe,
                     woodHoe, stoneHoe, ironHoe, diamondHoe,
@@ -636,6 +646,12 @@ public final class CraftingManager {
     }
 
     private void queue(Player p, CraftRecipe recipe, int amount, ItemFactory outputFactory) {
+        if (plugin.combat() != null && plugin.combat().isTagged(p)) {
+            p.sendMessage(ChatColor.RED + "Nie mozesz craftowac podczas walki.");
+            p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.8F, 0.70F);
+            return;
+        }
+
         // 1 aktywny craft + maksymalnie 4 oczekujace pozycje,
         // dokladnie tyle ile pokazuje sidebar "W kolejce".
         Deque<CraftJob> existingQueue = queues.get(p.getUniqueId());
@@ -708,6 +724,38 @@ public final class CraftingManager {
                 updateBoard(p);
             }
         }
+    }
+
+    /**
+     * Combat tag natychmiast przerywa cala kolejke i oddaje materialy
+     * za WSZYSTKIE jeszcze niewytworzone sztuki. Gotowe itemy zostaja.
+     */
+    public void cancelForCombat(Player player) {
+        if (player == null) return;
+
+        Deque<CraftJob> q = queues.remove(player.getUniqueId());
+        if (q == null || q.isEmpty()) return;
+
+        int jobs = 0;
+        for (CraftJob job : q) {
+            if (job == null || job.remaining <= 0) continue;
+            refundIngredients(player, job.recipe, job.remaining);
+            jobs++;
+        }
+
+        clearBoard(player);
+
+        if (isMenu(player.getOpenInventory().getTitle())) {
+            player.closeInventory();
+        }
+
+        player.sendMessage(
+                ChatColor.RED + "Walka przerwala crafting. "
+                        + ChatColor.GRAY + "Anulowano pozycji: "
+                        + ChatColor.WHITE + jobs
+                        + ChatColor.GRAY + " | Materialy zwrocone."
+        );
+        player.playSound(player.getLocation(), Sound.BLOCK_ANVIL_LAND, 0.45F, 1.65F);
     }
 
     private int queueSize(Player p) {
@@ -894,6 +942,7 @@ public final class CraftingManager {
         if (m == Material.GOLD_INGOT) return "Gold Ingot";
         if (m == Material.APPLE) return "Apple";
         if (m == Material.OAK_SAPLING) return "Oak Sapling";
+        if (m == Material.COBBLESTONE) return "Cobblestone";
         return m.name();
     }
 
