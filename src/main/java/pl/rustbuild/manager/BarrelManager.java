@@ -16,8 +16,8 @@ public final class BarrelManager implements Listener {
     /*
      * Barylki maja byc czyms, na co gracz faktycznie wpada podczas biegania,
      * a nie dywanem z dragon eggow. Jedna proba spawnu na swiat co 90 sekund,
-     * limit na swiat jest konfigurowalny w config.yml, a minimum 40 blokow
-     * miedzy barylkami zostaje bez zmian.
+     * bez globalnego limitu liczby barylek. Minimum 40 blokow miedzy
+     * sledzonymi barylkami zostaje bez zmian.
      */
     private static final int MIN_SPACING = 40;
     private static final int CANDIDATE_TRIES = 10;
@@ -44,10 +44,6 @@ public final class BarrelManager implements Listener {
 
     private void spawnPass() {
         for (World w : Bukkit.getWorlds()) {
-            int inWorld = countTracked(w);
-            int maxPerWorld = Math.max(0, plugin.getConfig().getInt("barrels.max-per-world", 40));
-            if (inWorld >= maxPerWorld) continue;
-
             List<Player> players = w.getPlayers();
             if (players.isEmpty()) continue;
 
@@ -73,12 +69,6 @@ public final class BarrelManager implements Listener {
         }
     }
 
-    private int countTracked(World world) {
-        int count = 0;
-        String prefix = world.getName() + ":";
-        for (String k : barrels) if (k.startsWith(prefix)) count++;
-        return count;
-    }
 
     /**
      * Generator RustWorldGen ma green/desert/stone biome, wiec barylka nie moze
