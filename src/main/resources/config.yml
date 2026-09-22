@@ -102,13 +102,13 @@ safe-zone:
   # zeby bazy nie przyklejaly sie bezposrednio do murow Outpostu.
   no-build-radius: 132
   bossbar: true
-  # Wizualna granica Safe Zone w stylu worldbordera, ale calkowicie przepuszczalna.
+  # Prawdziwy vanilla WorldBorder wysylany tylko graczowi wewnatrz Safe Zone.
+  # Nie zmienia globalnego bordera swiata.
   visual-border:
     enabled: true
-    # Z ilu blokow gracz zaczyna widziec pobliski fragment granicy.
-    view-distance: 32
-    # Wysokosc particle-wall renderowanej przy graczu.
-    height: 12
+    # Tyle blokow przed krawedzia border jest chwilowo zdejmowany,
+    # aby mozna bylo przez niego normalnie przejsc.
+    pass-distance: 2.75
 
 # ==================================================
 # LOSOWY SPAWN / RESPAWN
