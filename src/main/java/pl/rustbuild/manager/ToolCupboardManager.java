@@ -34,6 +34,8 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Transformation;
+import org.joml.Vector3f;
 
 import java.io.File;
 import java.io.IOException;
@@ -72,6 +74,9 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     private static final double OUTSIDE_TWIG_DECAY_PERCENT = 5.0D;
 
     private final Map<String, Long> upkeepUntil = new HashMap<String, Long>();
+
+    /** Maly hologram nad kazda aktywna Szafa: nazwa + czas do wygasniecia. */
+    private final Map<String, TextDisplay> activeHolograms = new HashMap<String, TextDisplay>();
 
     /** Miejsca po wygaslych Szafach. Sam blok znika, zostaje tylko hologram. */
     private final Set<String> expiredMarkers = new LinkedHashSet<String>();
@@ -136,6 +141,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
 
         // Nowa Szafa przejmuje ten obreb - stare hologramy wygaslych TC znikaja.
         removeExpiredMarkersNear(block.getLocation());
+        spawnActiveHologram(k);
         save();
         return true;
     }
@@ -188,6 +194,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         upkeepUntil.remove(k);
         raidUntil.remove(k);
         pendingRename.values().removeIf(k::equals);
+        removeActiveHologram(k);
         save();
     }
 
@@ -356,6 +363,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             @Override
             public void run() {
                 expireCupboards();
+                updateActiveHolograms();
                 updateTerritoryHud();
             }
         }, 10L, 10L);
@@ -406,6 +414,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         upkeepUntil.remove(k);
         raidUntil.remove(k);
         pendingRename.values().removeIf(k::equals);
+        removeActiveHologram(k);
 
         expiredMarkers.add(k);
         spawnExpiredHologram(k);
@@ -414,6 +423,87 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             String last = lastTerritory.get(player.getUniqueId());
             if (k.equals(last)) lastTerritory.remove(player.getUniqueId());
         }
+    }
+
+    private void updateActiveHolograms() {
+        // Sprzatanie hologramow, ktorych Szafa juz nie istnieje.
+        Iterator<Map.Entry<String, TextDisplay>> iterator = activeHolograms.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<String, TextDisplay> entry = iterator.next();
+            if (validCupboard(entry.getKey())) continue;
+
+            TextDisplay display = entry.getValue();
+            if (display != null && display.isValid()) display.remove();
+            iterator.remove();
+        }
+
+        // Aktualizacja nazwy i czasu co 10 tickow razem z HUD-em terytorium.
+        for (String k : new ArrayList<String>(cupboards.keySet())) {
+            if (!validCupboard(k)) continue;
+
+            TextDisplay display = activeHolograms.get(k);
+            if (display == null || !display.isValid()) {
+                spawnActiveHologram(k);
+                display = activeHolograms.get(k);
+            }
+
+            if (display != null && display.isValid()) {
+                display.text(activeHologramText(k));
+            }
+        }
+    }
+
+    private void spawnActiveHologram(String k) {
+        Location base = parse(k);
+        if (base == null || base.getWorld() == null || !validCupboard(k)) return;
+
+        removeActiveHologram(k);
+
+        /*
+         * Waypoint Szafy z WaypointManagera siedzi przy Y + 1.35 gdy jest blisko.
+         * Ten hologram dajemy wyzej (+1.92) i robimy mniejszy, zeby oba elementy
+         * byly czytelne i nie nachodzily na siebie.
+         */
+        Location at = base.clone().add(0.5D, 1.92D, 0.5D);
+        TextDisplay display = base.getWorld().spawn(at, TextDisplay.class, entity -> {
+            entity.setPersistent(false);
+            entity.setInvulnerable(true);
+            entity.setBillboard(Display.Billboard.CENTER);
+            entity.setSeeThrough(true);
+            entity.setShadowed(true);
+            entity.setDefaultBackground(false);
+            entity.text(activeHologramText(k));
+
+            Transformation transformation = entity.getTransformation();
+            transformation.getScale().set(new Vector3f(0.72F, 0.72F, 0.72F));
+            entity.setTransformation(transformation);
+        });
+
+        activeHolograms.put(k, display);
+    }
+
+    private net.kyori.adventure.text.Component activeHologramText(String k) {
+        long remaining = upkeepRemainingMillis(k);
+        String name = cupboardDisplayName(k);
+        String time = remaining > 0L ? formatDuration(remaining) : "TERAZ";
+
+        return Text.mini(
+                "<gold><bold>" + escapeMiniMessage(name) + "</bold></gold>\n"
+                        + "<gray>Wygasa za: <yellow>" + escapeMiniMessage(time) + "</yellow></gray>"
+        );
+    }
+
+    private String escapeMiniMessage(String value) {
+        if (value == null) return "";
+        return value
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;");
+    }
+
+    private void removeActiveHologram(String k) {
+        TextDisplay display = activeHolograms.remove(k);
+        if (display != null && display.isValid()) display.remove();
     }
 
     private void spawnExpiredHologram(String k) {
@@ -629,6 +719,11 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         territoryBars.clear();
         lastTerritory.clear();
         raidUntil.clear();
+        for (TextDisplay display : activeHolograms.values()) {
+            if (display != null && display.isValid()) display.remove();
+        }
+        activeHolograms.clear();
+
         for (TextDisplay display : expiredHolograms.values()) {
             if (display != null && display.isValid()) display.remove();
         }
@@ -1204,6 +1299,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
                     long upkeep = yaml.getLong("upkeep." + k, 0L);
                     if (upkeep <= 0L) upkeep = now + INITIAL_UPKEEP_MILLIS;
                     upkeepUntil.put(k, Math.min(upkeep, now + MAX_UPKEEP_MILLIS));
+                    spawnActiveHologram(k);
                 } catch (Exception ignored) {
                     plugin.getLogger().warning("Pominieto uszkodzona Szafe: " + k);
                 }
