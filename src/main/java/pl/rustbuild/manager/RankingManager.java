@@ -43,6 +43,7 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
     private final YamlConfiguration data;
     private final Map<UUID, Stat> stats = new HashMap<UUID, Stat>();
     private final Map<UUID, Map<UUID, Long>> attackers = new HashMap<UUID, Map<UUID, Long>>();
+    private final Set<UUID> forcedSelfKills = new HashSet<UUID>();
 
     public RankingManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
@@ -96,7 +97,11 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
     }
 
     @EventHandler public void onJoin(PlayerJoinEvent e) { stat(e.getPlayer()); Bukkit.getScheduler().runTaskLater(plugin, new Runnable(){ public void run(){ refreshTab(); }}, 5L); }
-    @EventHandler public void onQuit(PlayerQuitEvent e) { attackers.remove(e.getPlayer().getUniqueId()); save(); }
+    @EventHandler public void onQuit(PlayerQuitEvent e) {
+        attackers.remove(e.getPlayer().getUniqueId());
+        forcedSelfKills.remove(e.getPlayer().getUniqueId());
+        save();
+    }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDamage(EntityDamageByEntityEvent e) {
@@ -133,8 +138,30 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
             return;
         }
 
+        Stat vs = stat(victim);
+        vs.deaths++;
+
+        // Wlasne /kill zawsze liczy sie jako samobojstwo z kara -10,
+        // nawet jesli gracz byl chwile wczesniej trafiony przez innego gracza.
+        if (forcedSelfKills.remove(victim.getUniqueId())) {
+            int oldRating = vs.rating;
+            vs.rating = Math.max(0, vs.rating - 10);
+            int lost = oldRating - vs.rating;
+
+            e.setDeathMessage(
+                    ChatColor.DARK_GRAY + "[" + ChatColor.RED + "KILL" + ChatColor.DARK_GRAY + "] "
+                            + ChatColor.WHITE + victim.getName()
+                            + ChatColor.GRAY + " uzyl /kill "
+                            + ChatColor.RED + "-" + lost + " rankingu"
+            );
+
+            attackers.remove(victim.getUniqueId());
+            save();
+            refreshTab();
+            return;
+        }
+
         Player killer = victim.getKiller();
-        Stat vs = stat(victim); vs.deaths++;
         if (killer == null || killer.getUniqueId().equals(victim.getUniqueId())) {
             e.setDeathMessage(ChatColor.DARK_GRAY + "[" + ChatColor.RED + "X" + ChatColor.DARK_GRAY + "] " + ChatColor.GRAY + victim.getName() + " zginal.");
             attackers.remove(victim.getUniqueId()); save(); refreshTab(); return;
@@ -159,6 +186,15 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
                 + ChatColor.WHITE + victim.getName() + " " + ChatColor.RED + "-" + delta
                 + assistText);
         attackers.remove(victim.getUniqueId()); save(); refreshTab();
+    }
+
+    /**
+     * Oznacza nastepna smierc gracza jako wykonana przez nasze /kill.
+     * RankingManager rozliczy wtedy -10 i nie przyzna killa ostatniemu attackerowi.
+     */
+    public void markSelfKill(Player player) {
+        if (player == null) return;
+        forcedSelfKills.add(player.getUniqueId());
     }
 
     /** Rozlicza zabicie gracza, który był offline jako sleeper. */
