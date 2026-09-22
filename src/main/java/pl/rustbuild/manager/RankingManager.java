@@ -23,6 +23,9 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scoreboard.DisplaySlot;
+import org.bukkit.scoreboard.Objective;
+import org.bukkit.scoreboard.Scoreboard;
 
 import java.io.File;
 import java.io.IOException;
@@ -299,6 +302,40 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
         return null;
     }
 
+    /**
+     * Native BELOW_NAME: liczba rankingu pod nickiem + szary napis "Ranking".
+     * Metoda jest publiczna, bo CraftingManager ma osobny sidebar-scoreboard
+     * i musi dostac ten sam objective, zeby ranking nie znikal podczas craftu.
+     */
+    public void applyBelowName(Scoreboard board) {
+        if (board == null) return;
+
+        Objective objective = board.getObjective("rustrank");
+        if (objective == null) {
+            objective = board.registerNewObjective("rustrank", "dummy");
+        }
+
+        objective.setDisplayName(ChatColor.GRAY + "Ranking");
+        objective.setDisplaySlot(DisplaySlot.BELOW_NAME);
+
+        for (Player target : Bukkit.getOnlinePlayers()) {
+            Stat targetStat = stat(target);
+            objective.getScore(target.getName()).setScore(targetStat.rating);
+        }
+    }
+
+    private void refreshBelowName() {
+        Set<Scoreboard> updated =
+                Collections.newSetFromMap(new IdentityHashMap<Scoreboard, Boolean>());
+
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            Scoreboard board = viewer.getScoreboard();
+            if (board != null && updated.add(board)) {
+                applyBelowName(board);
+            }
+        }
+    }
+
     private void refreshTab() {
         for (Player p : Bukkit.getOnlinePlayers()) {
             Stat s = stat(p);
@@ -312,6 +349,8 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
                             + ChatColor.DARK_GRAY + " | " + ChatColor.GRAY + "K/D: " + ChatColor.WHITE + String.format(Locale.US, "%.2f", kd)
                             + "\n" + ChatColor.GRAY + "Ranking: " + ChatColor.YELLOW + s.rating));
         }
+
+        refreshBelowName();
     }
 
     private static final class Stat { String name = "?"; int kills, deaths, assists, rating = START_RATING; }
