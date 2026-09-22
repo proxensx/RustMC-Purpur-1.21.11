@@ -152,6 +152,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         runtimeCommands = new RuntimeCommandManager(this);
         PrivateMessageCommand privateMessages = new PrivateMessageCommand();
         runtimeCommands.register("msg", Collections.<String>emptyList(), null, "Prywatna wiadomosc do gracza", privateMessages, privateMessages, true);
+        runtimeCommands.register("r", Collections.<String>emptyList(), null, "Szybka odpowiedz na ostatnie /msg", privateMessages, privateMessages, true);
         runtimeCommands.register("plan", Arrays.asList("rb"), "rustbuild.admin", "Narzędzia budowania/admin", this, null, true);
         runtimeCommands.register("drop", Collections.<String>emptyList(), null, "Ustawienia dropu", drops, null, true);
         runtimeCommands.register("pomoc", Collections.<String>emptyList(), null, "Pomoc RustMC", drops, null, true);
