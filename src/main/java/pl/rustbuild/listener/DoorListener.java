@@ -140,12 +140,6 @@ public final class DoorListener implements Listener {
                 || player.hasPermission("rustbuild.admin");
     }
 
-    private boolean isPickaxe(ItemStack item) {
-        return item != null
-                && item.getType() != Material.AIR
-                && item.getType().name().endsWith("_PICKAXE");
-    }
-
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     public void placeDoor(BlockPlaceEvent event) {
         Block placed = event.getBlockPlaced();
@@ -211,11 +205,6 @@ public final class DoorListener implements Listener {
         event.setDropItems(false);
 
         Player player = event.getPlayer();
-
-        if (!isPickaxe(player.getInventory().getItemInMainHand())) {
-            ActionBar.send(player, ChatColor.RED + "Drzwi musisz zniszczyc kilofem.");
-            return;
-        }
 
         if (!canModify(player, doorway, block)) {
             ActionBar.send(player, ChatColor.RED + "Nie masz autoryzacji do tych drzwi.");
