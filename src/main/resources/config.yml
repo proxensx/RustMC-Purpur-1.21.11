@@ -125,3 +125,16 @@ sleepers:
   enabled: true
   # HP duszka pozostajacego po wylogowaniu
   hp: 100
+
+
+# ==================================================
+# HANDLARZ SAFE ZONE
+# ==================================================
+safe-zone-trader:
+  # Pozycja handlarza wewnatrz Outpostu. Y=-1 = automatycznie na powierzchni.
+  world: world
+  x: 24
+  y: -1
+  z: 10
+  # Cena tymczasowa - potem mozna zmienic bez rekompilacji.
+  magic-pickaxe-price-diamonds: 32
