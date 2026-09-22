@@ -20,6 +20,7 @@ sounds:
 tool-cupboard:
   radius: 30
   separation-buffer: 5
+  # Nowa Szafa ma w kodzie 1h30 darmowego upkeepu startowego.
   # Trzeba podejsc blisko fizycznej Szafy, aby otworzyc GUI albo ja zniszczyc.
   interaction-distance: 2.0
 
@@ -36,13 +37,6 @@ raid:
   radius: 4
   damage: 350
 
-
-# ==================================================
-# BARYLKI
-# ==================================================
-barrels:
-  # Maksymalna liczba aktywnych barylek na jednym swiecie
-  max-per-world: 40
 
 
 # ==================================================
