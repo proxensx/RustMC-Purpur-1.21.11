@@ -20,6 +20,8 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import io.papermc.paper.registry.RegistryAccess;
@@ -53,6 +55,7 @@ public final class AdminCommands implements CommandExecutor, TabCompleter {
         if (command.getName().equalsIgnoreCase("gamemode")) return gamemode(p, args);
         if (command.getName().equalsIgnoreCase("enchant")) return enchant(p, args);
         if (command.getName().equalsIgnoreCase("sethp")) return sethp(p, args);
+        if (command.getName().equalsIgnoreCase("setdurability")) return setDurability(p, args);
         if (command.getName().equalsIgnoreCase("barylki")) return barrels(p, args);
         if (command.getName().equalsIgnoreCase("szafatime")) return cupboardTime(p, args);
         if (command.getName().equalsIgnoreCase("tp")) return teleport(p, args);
@@ -159,6 +162,13 @@ public final class AdminCommands implements CommandExecutor, TabCompleter {
             for (String value : values) if (value.startsWith(start)) result.add(value);
             return result;
         }
+        if (command.getName().equalsIgnoreCase("setdurability") && args.length == 1) {
+            String start = args[0].toLowerCase(Locale.ENGLISH);
+            String[] values = {"1", "10", "100", "500", "max"};
+            List<String> result = new ArrayList<String>();
+            for (String value : values) if (value.startsWith(start)) result.add(value);
+            return result;
+        }
         if (command.getName().equalsIgnoreCase("szafatime") && args.length == 1) {
             String start = args[0].toLowerCase(Locale.ENGLISH);
             String[] values = {"0s", "5s", "10s", "30s", "1m", "5m", "1h30m"};
@@ -167,6 +177,60 @@ public final class AdminCommands implements CommandExecutor, TabCompleter {
             return result;
         }
         return Collections.emptyList();
+    }
+
+    private boolean setDurability(Player p, String[] args) {
+        if (args.length != 1) {
+            p.sendMessage(PREFIX + ChatColor.RED + "Uzycie: /setdurability <pozostala|max>");
+            return true;
+        }
+
+        ItemStack item = p.getInventory().getItemInMainHand();
+        if (item == null || item.getType().isAir()) {
+            p.sendMessage(PREFIX + ChatColor.RED + "Musisz trzymac item w rece.");
+            return true;
+        }
+
+        ItemMeta meta = item.getItemMeta();
+        if (!(meta instanceof Damageable damageable)) {
+            p.sendMessage(PREFIX + ChatColor.RED + "Ten item nie posiada durability.");
+            return true;
+        }
+
+        int max = item.getType().getMaxDurability();
+        if (max <= 0) {
+            p.sendMessage(PREFIX + ChatColor.RED + "Ten item nie posiada durability.");
+            return true;
+        }
+
+        int remaining;
+        if (args[0].equalsIgnoreCase("max")) {
+            remaining = max;
+        } else {
+            try {
+                remaining = Integer.parseInt(args[0]);
+            } catch (NumberFormatException ex) {
+                p.sendMessage(PREFIX + ChatColor.RED + "Durability musi byc liczba 0-" + max + " albo 'max'.");
+                return true;
+            }
+            if (remaining < 0 || remaining > max) {
+                p.sendMessage(PREFIX + ChatColor.RED + "Pozostala durability musi byc w zakresie 0-" + max + ".");
+                return true;
+            }
+        }
+
+        if (plugin.safeZoneTrader() != null && plugin.safeZoneTrader().isMagicPickaxe(item)) {
+            plugin.safeZoneTrader().setMagicPickaxeDurabilityAdmin(p, item, remaining);
+        } else {
+            damageable.setDamage(Math.max(0, max - remaining));
+            item.setItemMeta(meta);
+            p.getInventory().setItemInMainHand(item);
+            p.updateInventory();
+        }
+
+        p.sendMessage(PREFIX + ChatColor.GREEN + "Ustawiono pozostala durability: "
+                + ChatColor.GOLD + remaining + ChatColor.GRAY + "/" + max + ChatColor.GREEN + ".");
+        return true;
     }
 
     private boolean cupboardTime(Player p, String[] args) {
