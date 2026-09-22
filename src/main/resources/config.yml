@@ -106,9 +106,14 @@ safe-zone:
   # Nie zmienia globalnego bordera swiata.
   visual-border:
     enabled: true
-    # Border znika dopiero praktycznie przy samym kontakcie ze sciana,
-    # zeby nie bylo widocznej dziury, ale klient nadal przepuscil gracza.
+    # Prog kontaktu liczony od hitboxa gracza.
     pass-distance: 0.05
+    # Border nie znika od razu po wejsciu w prog. Najpierw przez chwile
+    # zostaje fizycznie aktywny, zeby gracz faktycznie dotknal/obil sie o sciane.
+    contact-hold-ms: 140
+    # Po kontakcie border znika na krotkie okno, wystarczajace do przejscia
+    # na druga strone, po czym pojawia sie odpowiedni border po drugiej stronie.
+    pass-window-ms: 450
     # Jak daleko poza Safe Zone nadal widac niebieska sciane wejscia.
     # Poza strefa uzywany jest osobny ogromny per-player proxy border,
     # wiec nie ma czerwonego ekranu jak przy byciu poza zwyklym borderem.
