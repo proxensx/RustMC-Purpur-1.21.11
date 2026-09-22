@@ -12,13 +12,14 @@ import org.bukkit.block.Block;
 import java.lang.reflect.Method;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** Losowy Rustowy spawn/respawn poza Safe Zone. */
+/** Losowy Rustowy spawn/respawn poza Safe Zone i terenami baz. */
 public final class SpawnManager {
     private final RustBuildPlugin plugin;
     private final String worldName;
     private final int minRadius;
     private final int maxRadius;
     private final int attempts;
+    private final int baseBuffer;
 
     private boolean terrainLookupDone;
     private Method terrainHeightMethod;
@@ -31,7 +32,8 @@ public final class SpawnManager {
         int safeMin = plugin.safeZone() == null ? 80 : plugin.safeZone().radius() + 60;
         this.minRadius = Math.max(configuredMin, safeMin);
         this.maxRadius = Math.max(minRadius + 16, plugin.getConfig().getInt("random-spawn.max-radius", 1800));
-        this.attempts = Math.max(8, plugin.getConfig().getInt("random-spawn.attempts", 48));
+        this.attempts = Math.max(16, plugin.getConfig().getInt("random-spawn.attempts", 96));
+        this.baseBuffer = Math.max(0, plugin.getConfig().getInt("random-spawn.base-buffer", 15));
     }
 
     public World spawnWorld() {
@@ -58,13 +60,42 @@ public final class SpawnManager {
             if (candidate != null) return candidate;
         }
 
-        // Awaryjny punkt daleko od Outpostu. Nadal dobieramy Y do terenu.
-        Location fallback = safeSurface(world, Math.max(minRadius, 160), Math.max(minRadius, 160));
-        return fallback != null ? fallback : world.getSpawnLocation().clone().add(0.5D, 0.0D, 0.5D);
+        /*
+         * Fallback NIE moze wracac na world spawn, bo ten moze byc w Safe Zone.
+         * Robimy deterministyczny skan kilku pierscieni mapy i kazdy punkt
+         * przechodzi dokladnie te same checki co losowanie.
+         */
+        int rings = 12;
+        int angles = 48;
+        for (int ring = 0; ring < rings; ring++) {
+            double t = rings <= 1 ? 1.0D : (double) ring / (double) (rings - 1);
+            double distance = minRadius + (maxRadius - minRadius) * t;
+
+            for (int step = 0; step < angles; step++) {
+                double angle = (Math.PI * 2.0D * step / angles) + (ring * 0.173D);
+                int x = (int) Math.round(Math.cos(angle) * distance);
+                int z = (int) Math.round(Math.sin(angle) * distance);
+
+                Location candidate = safeSurface(world, x, z);
+                if (candidate != null) return candidate;
+            }
+        }
+
+        // Jezeli cala mapa w skonfigurowanym zakresie jest zajeta/niebezpieczna,
+        // zwracamy null zamiast swiadomie wrzucac gracza do Safe Zone lub bazy.
+        plugin.getLogger().warning("Nie znaleziono bezpiecznego losowego spawnu poza Safe Zone i terenami baz.");
+        return null;
     }
 
     private Location safeSurface(World world, int x, int z) {
         if (plugin.safeZone() != null && plugin.safeZone().isInside(world, x, z)) return null;
+
+        /*
+         * Respawn bez lozka nigdy nie moze trafic na teren czyjejs bazy.
+         * Dodatkowy baseBuffer odsuwa spawn od samej granicy TC.
+         */
+        Location horizontal = new Location(world, x + 0.5D, world.getMinHeight(), z + 0.5D);
+        if (plugin.cupboards() != null && plugin.cupboards().hasTerritory(horizontal, baseBuffer)) return null;
 
         // getBlockAt zaladuje chunk synchronicznie, co tutaj jest celowe -
         // spawn musi byc gotowy zanim ustawimy pozycje respawnu.
