@@ -736,7 +736,7 @@ public final class CraftingManager {
         CraftJob active = q.peekFirst();
         int score = 12;
         obj.getScore(ChatColor.YELLOW + "Wytwarzanie:").setScore(score--);
-        obj.getScore(ChatColor.RED + "- " + shortName(active.recipe.name, 7) + " x" + active.remaining).setScore(score--);
+        obj.getScore(ChatColor.RED + "- " + shortName(active.recipe.name, 22) + " x" + active.remaining).setScore(score--);
         obj.getScore(ChatColor.YELLOW + formatTicks(active.ticksLeft)).setScore(score--);
         obj.getScore(" ").setScore(score--);
         obj.getScore(ChatColor.GRAY + "W kolejce:").setScore(score--);
@@ -745,7 +745,7 @@ public final class CraftingManager {
         for (CraftJob job : q) {
             if (job == active) continue;
             if (shown >= 4) break;
-            String line = ChatColor.WHITE + "" + (shown + 1) + ". " + shortName(job.recipe.name, 6) + " x" + job.remaining;
+            String line = ChatColor.WHITE + "" + (shown + 1) + ". " + shortName(job.recipe.name, 22) + " x" + job.remaining;
             obj.getScore(line).setScore(score--);
             shown++;
         }
