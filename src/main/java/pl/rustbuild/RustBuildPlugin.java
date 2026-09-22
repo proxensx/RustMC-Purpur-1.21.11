@@ -158,6 +158,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         runtimeCommands.register("gamemode", Arrays.asList("gm"), "rustbuild.admin", "Zmiana trybu gry", adminCommands, adminCommands, true);
         runtimeCommands.register("enchant", Collections.<String>emptyList(), "rustbuild.admin", "Enchant administracyjny", adminCommands, adminCommands, true);
         runtimeCommands.register("sethp", Collections.<String>emptyList(), "rustbuild.admin", "Ustawia HP", adminCommands, adminCommands, true);
+        runtimeCommands.register("setdurability", Collections.<String>emptyList(), "rustbuild.admin", "Ustawia durability itemu", adminCommands, adminCommands, true);
         runtimeCommands.register("barylki", Collections.<String>emptyList(), "rustbuild.admin", "Administracja barylkami", adminCommands, adminCommands, true);
         runtimeCommands.register("szafatime", Collections.<String>emptyList(), "rustbuild.admin", "Ustawia czas Szafy", adminCommands, adminCommands, true);
         runtimeCommands.register("tp", Collections.<String>emptyList(), "rustbuild.admin", "Teleport administracyjny", adminCommands, adminCommands, true);
