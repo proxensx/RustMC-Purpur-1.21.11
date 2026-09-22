@@ -20,7 +20,9 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.BossBar;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Display;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.TextDisplay;
 import org.bukkit.event.*;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -56,6 +58,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
      * Maksymalnie mozna nabic 40 godzin (1 dzien 16 godzin).
      */
     private static final long UPKEEP_PER_DIAMOND_MILLIS = 30L * 60L * 1000L;
+    private static final long INITIAL_UPKEEP_MILLIS = 90L * 60L * 1000L;
     private static final long MAX_UPKEEP_MILLIS = 40L * 60L * 60L * 1000L;
     private static final int MAX_DEPOSIT_DIAMONDS = 16;
 
@@ -69,6 +72,10 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     private static final double OUTSIDE_TWIG_DECAY_PERCENT = 5.0D;
 
     private final Map<String, Long> upkeepUntil = new HashMap<String, Long>();
+
+    /** Miejsca po wygaslych Szafach. Sam blok znika, zostaje tylko hologram. */
+    private final Set<String> expiredMarkers = new LinkedHashSet<String>();
+    private final Map<String, TextDisplay> expiredHolograms = new HashMap<String, TextDisplay>();
 
     /** Chat input po kliknieciu "Zmien nazwe". AsyncChatEvent wymaga thread-safe mapy. */
     private final Map<UUID, String> pendingRename =
@@ -123,6 +130,12 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         Set<UUID> set = new LinkedHashSet<UUID>();
         set.add(player.getUniqueId());
         authorized.put(k, set);
+
+        // Nowa Szafa zawsze dostaje 1h 30 min darmowego czasu startowego.
+        upkeepUntil.put(k, System.currentTimeMillis() + INITIAL_UPKEEP_MILLIS);
+
+        // Nowa Szafa przejmuje ten obreb - stare hologramy wygaslych TC znikaja.
+        removeExpiredMarkersNear(block.getLocation());
         save();
         return true;
     }
@@ -322,6 +335,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         territoryHudTask = Bukkit.getScheduler().runTaskTimer(plugin, new Runnable() {
             @Override
             public void run() {
+                expireCupboards();
                 updateTerritoryHud();
             }
         }, 10L, 10L);
@@ -338,6 +352,90 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
                     DECAY_PERIOD_TICKS,
                     DECAY_PERIOD_TICKS
             );
+        }
+    }
+
+    private void expireCupboards() {
+        long now = System.currentTimeMillis();
+        List<String> expired = new ArrayList<String>();
+
+        for (String k : new ArrayList<String>(cupboards.keySet())) {
+            if (!validCupboard(k)) continue;
+            Long until = upkeepUntil.get(k);
+            if (until == null || until <= now) expired.add(k);
+        }
+
+        if (expired.isEmpty()) return;
+
+        for (String k : expired) expireCupboard(k);
+        save();
+    }
+
+    private void expireCupboard(String k) {
+        Location location = parse(k);
+        if (location == null) return;
+
+        Block block = location.getBlock();
+        if (block.getType() == Material.SPONGE) {
+            block.setType(Material.AIR, false);
+        }
+
+        cupboards.remove(k);
+        authorized.remove(k);
+        cupboardNames.remove(k);
+        upkeepUntil.remove(k);
+        raidUntil.remove(k);
+        pendingRename.values().removeIf(k::equals);
+
+        expiredMarkers.add(k);
+        spawnExpiredHologram(k);
+
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            String last = lastTerritory.get(player.getUniqueId());
+            if (k.equals(last)) lastTerritory.remove(player.getUniqueId());
+        }
+    }
+
+    private void spawnExpiredHologram(String k) {
+        Location base = parse(k);
+        if (base == null || base.getWorld() == null) return;
+
+        TextDisplay old = expiredHolograms.remove(k);
+        if (old != null && old.isValid()) old.remove();
+
+        Location at = base.clone().add(0.5D, 1.35D, 0.5D);
+        TextDisplay display = base.getWorld().spawn(at, TextDisplay.class, entity -> {
+            entity.setPersistent(false);
+            entity.setInvulnerable(true);
+            entity.setBillboard(Display.Billboard.CENTER);
+            entity.setSeeThrough(true);
+            entity.setShadowed(true);
+            entity.setDefaultBackground(false);
+            entity.text(Text.mini("<red><bold>SZAFA WYGASLA</bold></red>\n<gray>Postaw nowa Szafe w tym obrebie</gray>"));
+        });
+        expiredHolograms.put(k, display);
+    }
+
+    private void removeExpiredMarkersNear(Location location) {
+        if (location == null || location.getWorld() == null) return;
+
+        double radius = Math.max(1, plugin.getConfig().getInt("tool-cupboard.radius", 30));
+        double radiusSq = radius * radius;
+        List<String> remove = new ArrayList<String>();
+
+        for (String k : expiredMarkers) {
+            Location old = parse(k);
+            if (old == null || old.getWorld() == null || !old.getWorld().equals(location.getWorld())) continue;
+
+            double dx = old.getX() - location.getX();
+            double dz = old.getZ() - location.getZ();
+            if (dx * dx + dz * dz <= radiusSq) remove.add(k);
+        }
+
+        for (String k : remove) {
+            expiredMarkers.remove(k);
+            TextDisplay display = expiredHolograms.remove(k);
+            if (display != null && display.isValid()) display.remove();
         }
     }
 
@@ -511,6 +609,10 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         territoryBars.clear();
         lastTerritory.clear();
         raidUntil.clear();
+        for (TextDisplay display : expiredHolograms.values()) {
+            if (display != null && display.isValid()) display.remove();
+        }
+        expiredHolograms.clear();
     }
 
     @Override
@@ -1039,22 +1141,60 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             Long upkeep = upkeepUntil.get(k);
             if (upkeep != null && upkeep > System.currentTimeMillis()) yaml.set("upkeep."+k, upkeep);
         }
+        yaml.set("expired-holograms", new ArrayList<String>(expiredMarkers));
         try{plugin.getDataFolder().mkdirs();yaml.save(file());}catch(IOException ex){plugin.getLogger().warning("Nie udalo sie zapisac cupboards.yml: "+ex.getMessage());}
     }
 
     public void load() {
-        File f=file(); if(!f.exists())return; YamlConfiguration yaml=YamlConfiguration.loadConfiguration(f); ConfigurationSection section=yaml.getConfigurationSection("cupboards"); if(section==null)return;
-        for(String k:section.getKeys(false)) {
-            try { String ownerRaw=section.getString(k); UUID owner=(ownerRaw==null || "NONE".equalsIgnoreCase(ownerRaw)) ? null : UUID.fromString(ownerRaw); cupboards.put(k,owner); Set<UUID> set=new LinkedHashSet<UUID>();
-                for(String raw:yaml.getStringList("authorized."+k)){try{set.add(UUID.fromString(raw));}catch(Exception ignored){}}
-                authorized.put(k,set);
-                String customName = yaml.getString("names."+k);
-                if (customName != null && !customName.trim().isEmpty()) cupboardNames.put(k, customName.trim());
-                long upkeep = yaml.getLong("upkeep."+k, 0L);
-                if (upkeep > System.currentTimeMillis()) {
-                    upkeepUntil.put(k, Math.min(upkeep, System.currentTimeMillis() + MAX_UPKEEP_MILLIS));
+        File f = file();
+        if (!f.exists()) return;
+
+        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(f);
+        ConfigurationSection section = yaml.getConfigurationSection("cupboards");
+        long now = System.currentTimeMillis();
+
+        if (section != null) {
+            for (String k : section.getKeys(false)) {
+                try {
+                    Location location = parse(k);
+                    if (location == null || location.getBlock().getType() != Material.SPONGE) continue;
+
+                    String ownerRaw = section.getString(k);
+                    UUID owner = (ownerRaw == null || "NONE".equalsIgnoreCase(ownerRaw))
+                            ? null
+                            : UUID.fromString(ownerRaw);
+                    cupboards.put(k, owner);
+
+                    Set<UUID> set = new LinkedHashSet<UUID>();
+                    for (String raw : yaml.getStringList("authorized." + k)) {
+                        try { set.add(UUID.fromString(raw)); } catch (Exception ignored) {}
+                    }
+                    authorized.put(k, set);
+
+                    String customName = yaml.getString("names." + k);
+                    if (customName != null && !customName.trim().isEmpty()) {
+                        cupboardNames.put(k, customName.trim());
+                    }
+
+                    /*
+                     * Migracja starych Szaf: jesli zapis powstal zanim istnial
+                     * startowy upkeep, nie kasujemy jej natychmiast po aktualizacji.
+                     * Dostaje od momentu startu serwera pelne 1h30.
+                     */
+                    long upkeep = yaml.getLong("upkeep." + k, 0L);
+                    if (upkeep <= 0L) upkeep = now + INITIAL_UPKEEP_MILLIS;
+                    upkeepUntil.put(k, Math.min(upkeep, now + MAX_UPKEEP_MILLIS));
+                } catch (Exception ignored) {
+                    plugin.getLogger().warning("Pominieto uszkodzona Szafe: " + k);
                 }
-            } catch(Exception ignored){plugin.getLogger().warning("Pominieto uszkodzona Szafe: "+k);}
+            }
+        }
+
+        for (String k : yaml.getStringList("expired-holograms")) {
+            Location location = parse(k);
+            if (location == null || location.getWorld() == null) continue;
+            expiredMarkers.add(k);
+            spawnExpiredHologram(k);
         }
     }
 }
