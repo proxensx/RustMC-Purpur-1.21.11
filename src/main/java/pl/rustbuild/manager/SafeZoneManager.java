@@ -70,11 +70,15 @@ public final class SafeZoneManager implements Listener {
     private final boolean visualBorderEnabled;
     private final double borderPassDistance;
     private final double borderOutsideViewDistance;
+    private final long borderContactHoldMillis;
+    private final long borderPassWindowMillis;
 
     private final Map<UUID, BossBar> bars = new HashMap<UUID, BossBar>();
     private final Set<UUID> insidePlayers = new HashSet<UUID>();
     private final Set<UUID> playersWithVisualBorder = new HashSet<UUID>();
     private final Map<UUID, WorldBorder> outsideVisualBorders = new HashMap<UUID, WorldBorder>();
+    private final Map<UUID, Long> borderContactSince = new HashMap<UUID, Long>();
+    private final Map<UUID, Long> borderPassUntil = new HashMap<UUID, Long>();
     private WorldBorder visualBorder;
     private BukkitTask hudTask;
 
@@ -93,6 +97,10 @@ public final class SafeZoneManager implements Listener {
                 plugin.getConfig().getDouble("safe-zone.visual-border.pass-distance", 0.05D));
         this.borderOutsideViewDistance = Math.max(8.0D,
                 plugin.getConfig().getDouble("safe-zone.visual-border.outside-view-distance", 48.0D));
+        this.borderContactHoldMillis = Math.max(0L,
+                plugin.getConfig().getLong("safe-zone.visual-border.contact-hold-ms", 140L));
+        this.borderPassWindowMillis = Math.max(150L,
+                plugin.getConfig().getLong("safe-zone.visual-border.pass-window-ms", 450L));
 
         if (visualBorderEnabled) {
             visualBorder = Bukkit.createWorldBorder();
@@ -236,39 +244,99 @@ public final class SafeZoneManager implements Listener {
         }
 
         if (!player.getWorld().getName().equalsIgnoreCase(worldName)) {
+            clearBorderTransitionState(player);
             removeVisualBorder(player);
             return;
+        }
+
+        UUID uuid = player.getUniqueId();
+        long now = System.currentTimeMillis();
+
+        Long passUntil = borderPassUntil.get(uuid);
+        if (passUntil != null) {
+            if (now < passUntil.longValue()) {
+                // Krotkie "okno przejscia": border jest zdjety tylko po realnym
+                // zetknieciu, zeby gracz mogl przekroczyc sciane.
+                removeVisualBorder(player);
+                return;
+            }
+            borderPassUntil.remove(uuid);
         }
 
         Location location = player.getLocation();
 
         if (isInside(location)) {
-            outsideVisualBorders.remove(player.getUniqueId());
+            outsideVisualBorders.remove(uuid);
 
             double edgeDistance = distanceHitboxToSafeZoneEdge(player);
             if (edgeDistance <= borderPassDistance) {
-                removeVisualBorder(player);
+                if (contactHeldLongEnough(uuid, now)) {
+                    openBorderPass(player, now);
+                    return;
+                }
+                // Pierwszy kontakt: border ZOSTAJE. Gracz moze sie o niego
+                // faktycznie oprzec/odbic zanim otworzymy przejscie.
+                applyBorder(player, visualBorder);
                 return;
             }
 
+            borderContactSince.remove(uuid);
             applyBorder(player, visualBorder);
             return;
         }
 
         double outsideDistance = distanceHitboxOutsideSafeZone(player);
-        if (outsideDistance > borderOutsideViewDistance || outsideDistance <= borderPassDistance) {
+        if (outsideDistance > borderOutsideViewDistance) {
+            borderContactSince.remove(uuid);
             removeVisualBorder(player);
             return;
         }
 
         WorldBorder proxy = createOutsideProxyBorder(location);
         if (proxy == null) {
+            borderContactSince.remove(uuid);
             removeVisualBorder(player);
             return;
         }
 
-        outsideVisualBorders.put(player.getUniqueId(), proxy);
+        outsideVisualBorders.put(uuid, proxy);
+
+        if (outsideDistance <= borderPassDistance) {
+            if (contactHeldLongEnough(uuid, now)) {
+                openBorderPass(player, now);
+                return;
+            }
+            // Analogicznie od zewnatrz: najpierw widoczny/fizyczny kontakt,
+            // dopiero po chwili otwieramy przejscie do Safe Zone.
+            applyBorder(player, proxy);
+            return;
+        }
+
+        borderContactSince.remove(uuid);
         applyBorder(player, proxy);
+    }
+
+    private boolean contactHeldLongEnough(UUID uuid, long now) {
+        Long since = borderContactSince.get(uuid);
+        if (since == null) {
+            borderContactSince.put(uuid, now);
+            return borderContactHoldMillis <= 0L;
+        }
+        return now - since.longValue() >= borderContactHoldMillis;
+    }
+
+    private void openBorderPass(Player player, long now) {
+        UUID uuid = player.getUniqueId();
+        borderContactSince.remove(uuid);
+        borderPassUntil.put(uuid, now + borderPassWindowMillis);
+        removeVisualBorder(player);
+    }
+
+    private void clearBorderTransitionState(Player player) {
+        if (player == null) return;
+        UUID uuid = player.getUniqueId();
+        borderContactSince.remove(uuid);
+        borderPassUntil.remove(uuid);
     }
 
     private void applyBorder(Player player, WorldBorder border) {
@@ -408,6 +476,7 @@ public final class SafeZoneManager implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         insidePlayers.remove(event.getPlayer().getUniqueId());
+        clearBorderTransitionState(event.getPlayer());
         removeVisualBorder(event.getPlayer());
         hide(event.getPlayer());
     }
@@ -593,6 +662,8 @@ public final class SafeZoneManager implements Listener {
         insidePlayers.clear();
         playersWithVisualBorder.clear();
         outsideVisualBorders.clear();
+        borderContactSince.clear();
+        borderPassUntil.clear();
         visualBorder = null;
     }
 }
