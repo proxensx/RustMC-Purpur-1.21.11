@@ -387,6 +387,9 @@ public final class RustBuildPlugin extends JavaPlugin {
 
     public void showGhost(Player p, PlayerState st, Placement pl) {
         for (BlockSpec b : pl.blocks) {
+            // AIR w Doorwayu jest logicznym pustym slotem na osobno craftowane
+            // drzwi. Nie pokazujemy tam ghost-glassa, zeby preview mial realny otwor.
+            if (b.mat == Material.AIR) continue;
             if (!manager.occupants(p.getWorld().getName(), b.x, b.y, b.z).isEmpty()) continue;
 
             Location l = new Location(p.getWorld(), b.x, b.y, b.z);
@@ -445,7 +448,7 @@ public final class RustBuildPlugin extends JavaPlugin {
                         && b.z < pl.z + PieceType.SIZE - 1;
 
             case DOORWAY:
-                return b.mat == Material.IRON_DOOR;
+                return false;
 
             case GATEWAY:
                 return b.mat == Material.OAK_FENCE_GATE;
