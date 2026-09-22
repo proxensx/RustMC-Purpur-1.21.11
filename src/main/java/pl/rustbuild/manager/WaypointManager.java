@@ -397,19 +397,19 @@ public final class WaypointManager implements Listener, CommandExecutor {
 
     private void updateCupboard(Player player) {
         UUID id = player.getUniqueId();
+        Location target = cupboardTargets.get(id);
 
-        if (!isCupboardsEnabled(player)) {
+        // Po wejsciu na teren dowolnej Szafy waypoint Szafy automatycznie
+        // wraca na "zadna". Robimy to nawet gdy waypointy sa chwilowo wylaczone,
+        // zeby stary cel nie wrocil po ponownym wlaczeniu /waypoint.
+        // Check jest 2D (X/Z), wiec dziala rowniez na wyzszych pietrach bazy.
+        if (target != null && plugin.cupboards().hasTerritory(player.getLocation(), 0.0D)) {
+            cupboardTargets.remove(id);
             removeDisplay(cupboardDisplays.remove(id));
             return;
         }
 
-        Location target = cupboardTargets.get(id);
-
-        // Po wejsciu na teren dowolnej Szafy waypoint Szafy automatycznie
-        // wraca na "zadna". Na miejscu nie potrzebujemy juz znacznika,
-        // a hologram aktywnej Szafy pokazuje jej nazwe i upkeep.
-        if (target != null && plugin.cupboards().hasTerritory(player.getLocation())) {
-            cupboardTargets.remove(id);
+        if (!isCupboardsEnabled(player)) {
             removeDisplay(cupboardDisplays.remove(id));
             return;
         }
