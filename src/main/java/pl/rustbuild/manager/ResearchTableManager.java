@@ -14,11 +14,16 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
-import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Transformation;
 import org.joml.Vector3f;
@@ -30,7 +35,12 @@ import java.util.*;
 
 public final class ResearchTableManager implements Listener {
 
-    private static final long RESEARCH_TICKS = 100L; // 5 sekund
+    private static final String CONFIRM_TITLE =
+            ChatColor.GOLD + "Stol Badawczy " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Potwierdzenie";
+
+    private static final int YES_SLOT = 11;
+    private static final int ITEM_SLOT = 13;
+    private static final int NO_SLOT = 15;
 
     private final RustBuildPlugin plugin;
     private final BlueprintManager blueprints;
@@ -39,6 +49,7 @@ public final class ResearchTableManager implements Listener {
 
     private final Map<String, TableData> tables = new HashMap<String, TableData>();
     private final Map<String, BukkitTask> running = new HashMap<String, BukkitTask>();
+    private final Map<UUID, PendingResearch> pending = new HashMap<UUID, PendingResearch>();
     private final Random random = new Random();
 
     public ResearchTableManager(RustBuildPlugin plugin, BlueprintManager blueprints) {
@@ -67,6 +78,12 @@ public final class ResearchTableManager implements Listener {
         return value != null && value == (byte) 1;
     }
 
+    public boolean isResearchTable(Block block) {
+        return block != null
+                && block.getType() == Material.LECTERN
+                && tables.containsKey(key(block));
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent e) {
         if (!isResearchTableItem(e.getItemInHand())) return;
@@ -92,7 +109,8 @@ public final class ResearchTableManager implements Listener {
         Player p = e.getPlayer();
 
         if (data.state == State.RESEARCHING) {
-            p.sendMessage(ChatColor.YELLOW + "Badanie jest jeszcze w toku...");
+            p.sendMessage(ChatColor.YELLOW + "Badanie jest jeszcze w toku: "
+                    + ChatColor.WHITE + formatTime(data.remainingTicks));
             p.playSound(block.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, 0.5f, 1.4f);
             return;
         }
@@ -101,6 +119,7 @@ public final class ResearchTableManager implements Listener {
             BlueprintManager.Blueprint bp = blueprints.get(data.blueprintId);
             if (bp == null) {
                 reset(data);
+                save();
                 return;
             }
 
@@ -125,12 +144,112 @@ public final class ResearchTableManager implements Listener {
             return;
         }
 
-        if (blueprints.hasLearned(p, bp)) {
-            p.sendMessage(ChatColor.YELLOW + "Masz juz odblokowany ten schemat: " + ChatColor.WHITE + bp.name);
+        // Nawet gdy gracz zna juz schemat, pozwalamy mu zaryzykowac kolejny item
+        // i stworzyc dodatkowy blueprint do handlu / oddania innej osobie.
+        openConfirmation(p, data, bp, held);
+    }
+
+    private void openConfirmation(Player p, TableData data, BlueprintManager.Blueprint bp, ItemStack held) {
+        PendingResearch choice = new PendingResearch(data.key(), bp.id);
+        pending.put(p.getUniqueId(), choice);
+
+        Inventory inv = Bukkit.createInventory(null, 27, CONFIRM_TITLE);
+        ItemStack glass = menuItem(Material.BLACK_STAINED_GLASS_PANE, "<dark_gray> </dark_gray>");
+        for (int i = 0; i < inv.getSize(); i++) inv.setItem(i, glass);
+
+        inv.setItem(YES_SLOT, menuItem(
+                Material.LIME_CONCRETE,
+                "<green><bold>TAK - ROZPOCZNIJ</bold></green>",
+                "<gray>Przedmiot zostanie <red>zniszczony</red>.</gray>",
+                "<gray>Szansa: <white>" + format(researchChance(bp)) + "%</white></gray>",
+                "<gray>Czas: <white>" + formatTime(researchTimeTicks(bp)) + "</white></gray>"
+        ));
+
+        ItemStack preview = held.clone();
+        preview.setAmount(1);
+        ItemMeta previewMeta = preview.getItemMeta();
+        if (previewMeta != null) {
+            List<Component> lore = new ArrayList<Component>();
+            lore.add(Text.mini("<gold><bold>BADANIE</bold></gold>"));
+            lore.add(Text.mini("<gray>Schemat: <white>" + bp.name + "</white></gray>"));
+            lore.add(Text.mini("<gray>Szansa: <white>" + format(researchChance(bp)) + "%</white></gray>"));
+            lore.add(Text.mini("<gray>Czas: <white>" + formatTime(researchTimeTicks(bp)) + "</white></gray>"));
+            lore.add(Text.mini("<red>Po potwierdzeniu item przepada.</red>"));
+            previewMeta.lore(lore);
+            preview.setItemMeta(previewMeta);
+        }
+        inv.setItem(ITEM_SLOT, preview);
+
+        inv.setItem(NO_SLOT, menuItem(
+                Material.RED_CONCRETE,
+                "<red><bold>NIE - ANULUJ</bold></red>",
+                "<gray>Zachowasz swoj przedmiot.</gray>"
+        ));
+
+        p.openInventory(inv);
+        p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.1f);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onConfirmClick(InventoryClickEvent e) {
+        if (!CONFIRM_TITLE.equals(e.getView().getTitle())) return;
+        e.setCancelled(true);
+        if (!(e.getWhoClicked() instanceof Player)) return;
+
+        Player p = (Player) e.getWhoClicked();
+        if (e.getRawSlot() < 0 || e.getRawSlot() >= e.getView().getTopInventory().getSize()) return;
+
+        if (e.getRawSlot() == NO_SLOT) {
+            pending.remove(p.getUniqueId());
+            p.closeInventory();
+            p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 0.8f);
+            p.sendMessage(ChatColor.YELLOW + "Anulowano badanie.");
+            return;
+        }
+
+        if (e.getRawSlot() != YES_SLOT) return;
+
+        PendingResearch choice = pending.remove(p.getUniqueId());
+        p.closeInventory();
+
+        if (choice == null) {
+            p.sendMessage(ChatColor.RED + "To potwierdzenie badania wygaslo.");
+            return;
+        }
+
+        TableData data = tables.get(choice.tableKey);
+        BlueprintManager.Blueprint bp = blueprints.get(choice.blueprintId);
+
+        if (data == null || bp == null || data.block() == null || data.block().getType() != Material.LECTERN) {
+            p.sendMessage(ChatColor.RED + "Ten stol badawczy nie jest juz dostepny.");
+            return;
+        }
+
+        if (data.state != State.IDLE && data.state != State.FAILED) {
+            p.sendMessage(ChatColor.RED + "Ten stol jest juz zajety.");
+            return;
+        }
+
+        ItemStack held = p.getInventory().getItemInMainHand();
+        BlueprintManager.Blueprint current = blueprints.forItem(held);
+        if (current == null || !current.id.equals(bp.id)) {
+            p.sendMessage(ChatColor.RED + "Musisz nadal trzymac ten sam przedmiot w rece.");
             return;
         }
 
         startResearch(p, data, bp, held);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onConfirmDrag(InventoryDragEvent e) {
+        if (CONFIRM_TITLE.equals(e.getView().getTitle())) e.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onConfirmClose(InventoryCloseEvent e) {
+        if (CONFIRM_TITLE.equals(e.getView().getTitle())) {
+            pending.remove(e.getPlayer().getUniqueId());
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -141,6 +260,7 @@ public final class ResearchTableManager implements Listener {
         e.setDropItems(false);
         cancelTask(data);
         removeVisuals(data);
+        pending.entrySet().removeIf(entry -> data.key().equals(entry.getValue().tableKey));
         e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation().add(0.5, 0.4, 0.5), createItem());
         save();
     }
@@ -153,22 +273,42 @@ public final class ResearchTableManager implements Listener {
         else held.setAmount(held.getAmount() - 1);
         p.updateInventory();
 
+        cancelTask(data);
         data.state = State.RESEARCHING;
         data.blueprintId = bp.id;
         data.shownItem = shown;
+        data.remainingTicks = researchTimeTicks(bp);
         refreshVisuals(data);
 
         p.playSound(data.location(), Sound.BLOCK_SMITHING_TABLE_USE, 0.8f, 1.0f);
         p.sendMessage(ChatColor.YELLOW + "Rozpoczeto badanie: " + ChatColor.WHITE + bp.name
-                + ChatColor.GRAY + " | Szansa: " + ChatColor.WHITE + format(researchChance(bp)) + "%");
+                + ChatColor.GRAY + " | Szansa: " + ChatColor.WHITE + format(researchChance(bp)) + "%"
+                + ChatColor.GRAY + " | Czas: " + ChatColor.WHITE + formatTime(data.remainingTicks));
 
-        BukkitTask task = Bukkit.getScheduler().runTaskLater(plugin, new Runnable() {
+        BukkitTask task = new BukkitRunnable() {
             @Override
             public void run() {
-                running.remove(data.key());
-                finishResearch(data, bp);
+                Block block = data.block();
+                if (block == null || block.getType() != Material.LECTERN || !tables.containsKey(data.key())) {
+                    running.remove(data.key());
+                    cancel();
+                    return;
+                }
+
+                data.remainingTicks = Math.max(0L, data.remainingTicks - 20L);
+
+                if (data.remainingTicks <= 0L) {
+                    running.remove(data.key());
+                    cancel();
+                    finishResearch(data, bp);
+                    return;
+                }
+
+                if (data.text != null && data.text.isValid()) {
+                    data.text.text(textFor(data));
+                }
             }
-        }, RESEARCH_TICKS);
+        }.runTaskTimer(plugin, 20L, 20L);
 
         running.put(data.key(), task);
         save();
@@ -178,8 +318,10 @@ public final class ResearchTableManager implements Listener {
         Block block = data.block();
         if (block == null || block.getType() != Material.LECTERN || !tables.containsKey(data.key())) return;
 
+        data.remainingTicks = 0L;
         boolean success = random.nextDouble() * 100.0 < researchChance(bp);
         data.state = success ? State.SUCCESS : State.FAILED;
+
         if (success) {
             data.shownItem = blueprints.createBlueprint(bp);
             block.getWorld().playSound(block.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 0.9f, 1.25f);
@@ -224,11 +366,47 @@ public final class ResearchTableManager implements Listener {
         }
     }
 
+    private long researchTimeTicks(BlueprintManager.Blueprint bp) {
+        switch (bp.id) {
+            case "c4":
+                return 20L * 120L; // 2 minuty
+            case "enchanted_golden_apple":
+                return 20L * 90L;
+            case "diamond_sword":
+            case "diamond_pickaxe":
+            case "diamond_axe":
+            case "diamond_helmet":
+            case "diamond_chestplate":
+            case "diamond_leggings":
+            case "diamond_boots":
+                return 20L * 45L;
+            case "enchanting_table":
+            case "golden_apple":
+                return 20L * 30L;
+            case "iron_sword":
+            case "iron_pickaxe":
+            case "iron_axe":
+            case "iron_helmet":
+            case "iron_chestplate":
+            case "iron_leggings":
+            case "iron_boots":
+                return 20L * 20L;
+            case "bow":
+            case "arrows":
+            case "anvil":
+            case "bed":
+                return 20L * 15L;
+            default:
+                return 20L * 10L;
+        }
+    }
+
     private void reset(TableData data) {
         cancelTask(data);
         data.state = State.IDLE;
         data.blueprintId = null;
         data.shownItem = null;
+        data.remainingTicks = 0L;
         refreshVisuals(data);
     }
 
@@ -248,18 +426,24 @@ public final class ResearchTableManager implements Listener {
             display.text(textFor(data));
         });
 
-        if (data.shownItem != null && data.shownItem.getType() != Material.AIR) {
-            Location itemLoc = new Location(world, data.x + 0.5, data.y + 1.12, data.z + 0.5);
-            data.item = world.spawn(itemLoc, ItemDisplay.class, display -> {
-                display.setPersistent(false);
-                display.setInvulnerable(true);
-                display.setBillboard(Display.Billboard.FIXED);
-                display.setItemStack(data.shownItem.clone());
-                Transformation t = display.getTransformation();
-                t.getScale().set(new Vector3f(0.48f, 0.48f, 0.48f));
-                display.setTransformation(t);
-            });
-        }
+        spawnItemDisplay(data);
+    }
+
+    private void spawnItemDisplay(TableData data) {
+        if (data.shownItem == null || data.shownItem.getType() == Material.AIR) return;
+        World world = Bukkit.getWorld(data.world);
+        if (world == null) return;
+
+        Location itemLoc = new Location(world, data.x + 0.5, data.y + 1.12, data.z + 0.5);
+        data.item = world.spawn(itemLoc, ItemDisplay.class, display -> {
+            display.setPersistent(false);
+            display.setInvulnerable(true);
+            display.setBillboard(Display.Billboard.FIXED);
+            display.setItemStack(data.shownItem.clone());
+            Transformation t = display.getTransformation();
+            t.getScale().set(new Vector3f(0.48f, 0.48f, 0.48f));
+            display.setTransformation(t);
+        });
     }
 
     private void refreshVisuals(TableData data) {
@@ -267,42 +451,53 @@ public final class ResearchTableManager implements Listener {
             spawnVisuals(data);
             return;
         }
+
         data.text.text(textFor(data));
 
         if (data.item != null && data.item.isValid()) {
             data.item.remove();
             data.item = null;
         }
-
-        if (data.shownItem != null && data.shownItem.getType() != Material.AIR) {
-            World world = Bukkit.getWorld(data.world);
-            if (world != null) {
-                Location itemLoc = new Location(world, data.x + 0.5, data.y + 1.12, data.z + 0.5);
-                data.item = world.spawn(itemLoc, ItemDisplay.class, display -> {
-                    display.setPersistent(false);
-                    display.setInvulnerable(true);
-                    display.setItemStack(data.shownItem.clone());
-                    Transformation t = display.getTransformation();
-                    t.getScale().set(new Vector3f(0.48f, 0.48f, 0.48f));
-                    display.setTransformation(t);
-                });
-            }
-        }
+        spawnItemDisplay(data);
     }
 
     private Component textFor(TableData data) {
         if (data.state == State.RESEARCHING) {
             BlueprintManager.Blueprint bp = blueprints.get(data.blueprintId);
             String name = bp == null ? "przedmiot" : bp.name;
-            return Text.mini("<gold><bold>Stol Badawczy</bold></gold>\n<yellow>Badanie: " + name + "...</yellow>");
+            double chance = bp == null ? 0.0 : researchChance(bp);
+            return Text.mini(
+                    "<gold><bold>Stol Badawczy</bold></gold>\n"
+                            + "<yellow>Badanie: " + name + "</yellow>\n"
+                            + "<gray>Czas: <white>" + formatTime(data.remainingTicks) + "</white></gray>\n"
+                            + "<gray>Szansa: <white>" + format(chance) + "%</white></gray>"
+            );
         }
+
         if (data.state == State.SUCCESS) {
             return Text.mini("<green><bold>BADANIE UDANE</bold></green>\n<white>PPM, aby odebrac schemat</white>");
         }
+
         if (data.state == State.FAILED) {
             return Text.mini("<red><bold>BADANIE NIEUDANE</bold></red>\n<gray>PPM kolejnym przedmiotem, aby sprobowac ponownie</gray>");
         }
+
         return Text.mini("<gold><bold>Stol Badawczy</bold></gold>\n<gray>PPM przedmiotem, aby rozpoczac badanie</gray>");
+    }
+
+    private ItemStack menuItem(Material material, String name, String... loreLines) {
+        ItemStack item = new ItemStack(material);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(Text.mini(name));
+
+        if (loreLines.length > 0) {
+            List<Component> lore = new ArrayList<Component>();
+            for (String line : loreLines) lore.add(Text.mini(line));
+            meta.lore(lore);
+        }
+
+        item.setItemMeta(meta);
+        return item;
     }
 
     private void removeVisuals(TableData data) {
@@ -330,6 +525,13 @@ public final class ResearchTableManager implements Listener {
         return n == (long) n ? String.valueOf((long) n) : String.valueOf(n);
     }
 
+    private String formatTime(long ticks) {
+        long totalSeconds = Math.max(0L, (ticks + 19L) / 20L);
+        long minutes = totalSeconds / 60L;
+        long seconds = totalSeconds % 60L;
+        return String.format(Locale.US, "%02d:%02d", minutes, seconds);
+    }
+
     public void load() {
         if (!file.exists()) return;
         YamlConfiguration y = YamlConfiguration.loadConfiguration(file);
@@ -346,8 +548,9 @@ public final class ResearchTableManager implements Listener {
             if (block.getType() != Material.LECTERN) continue;
 
             TableData data = new TableData(world, x, yy, z);
-            // Aktywne badanie nie jest wznawiane po restarcie, bo item zostal juz zuzyty.
-            // Stany SUCCESS zostaja, zeby gracz mogl odebrac gotowy schemat po restarcie.
+
+            // Gotowy SUCCESS zostaje po restarcie. Aktywne badanie wraca do IDLE,
+            // bo badany przedmiot zostal juz zuzyty przed restartem.
             String state = y.getString(id + ".state", "IDLE");
             if ("SUCCESS".equalsIgnoreCase(state)) {
                 data.state = State.SUCCESS;
@@ -371,6 +574,7 @@ public final class ResearchTableManager implements Listener {
         try {
             YamlConfiguration y = new YamlConfiguration();
             int i = 0;
+
             for (TableData data : tables.values()) {
                 String root = "table" + (++i);
                 y.set(root + ".world", data.world);
@@ -380,6 +584,7 @@ public final class ResearchTableManager implements Listener {
                 y.set(root + ".state", data.state.name());
                 y.set(root + ".blueprint", data.blueprintId);
             }
+
             y.save(file);
         } catch (Exception ex) {
             plugin.getLogger().warning("Nie mozna zapisac research_tables.yml: " + ex.getMessage());
@@ -389,12 +594,24 @@ public final class ResearchTableManager implements Listener {
     public void close() {
         for (BukkitTask task : running.values()) task.cancel();
         running.clear();
+        pending.clear();
         save();
+
         for (TableData data : tables.values()) removeVisuals(data);
     }
 
     private enum State {
         IDLE, RESEARCHING, SUCCESS, FAILED
+    }
+
+    private static final class PendingResearch {
+        final String tableKey;
+        final String blueprintId;
+
+        PendingResearch(String tableKey, String blueprintId) {
+            this.tableKey = tableKey;
+            this.blueprintId = blueprintId;
+        }
     }
 
     private static final class TableData {
@@ -405,6 +622,7 @@ public final class ResearchTableManager implements Listener {
         ItemStack shownItem;
         TextDisplay text;
         ItemDisplay item;
+        long remainingTicks;
 
         TableData(String world, int x, int y, int z) {
             this.world = world;
