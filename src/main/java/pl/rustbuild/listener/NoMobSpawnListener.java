@@ -10,9 +10,15 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.CreatureSpawnEvent;
+import pl.rustbuild.RustBuildPlugin;
 
 /** Blokuje wszystkie naturalne i sztuczne spawny mobow na mapie RustMC. */
 public final class NoMobSpawnListener implements Listener {
+    private final RustBuildPlugin plugin;
+
+    public NoMobSpawnListener(RustBuildPlugin plugin) {
+        this.plugin = plugin;
+    }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onCreatureSpawn(CreatureSpawnEvent event) {
@@ -20,6 +26,7 @@ public final class NoMobSpawnListener implements Listener {
         // Paper potrafi przepuscic ich spawn przez CreatureSpawnEvent, wiec
         // nie mozemy ich lapac razem z normalnymi mobami.
         if (event.getEntity() instanceof ArmorStand || event.getEntity() instanceof Mannequin) return;
+        if (plugin.safeZoneTrader() != null && plugin.safeZoneTrader().isVendor(event.getEntity())) return;
         event.setCancelled(true);
     }
 
@@ -29,6 +36,7 @@ public final class NoMobSpawnListener implements Listener {
             for (LivingEntity entity : world.getLivingEntities()) {
                 if (entity instanceof Player) continue;
                 if (entity instanceof ArmorStand || entity instanceof Mannequin) continue;
+                if (plugin.safeZoneTrader() != null && plugin.safeZoneTrader().isVendor(entity)) continue;
                 entity.remove();
             }
         }
