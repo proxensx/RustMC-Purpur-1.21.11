@@ -329,12 +329,19 @@ public final class DropManager implements Listener, CommandExecutor {
             return true;
         }
         if (command.getName().equalsIgnoreCase("pomoc")) {
-            p.sendMessage(ChatColor.DARK_GRAY + "---------------- " + ChatColor.GOLD + "POMOC" + ChatColor.DARK_GRAY + " ----------------");
+            p.sendMessage(ChatColor.DARK_GRAY + "---------------- " + ChatColor.GOLD + "POMOC RustMC" + ChatColor.DARK_GRAY + " ----------------");
             p.sendMessage(ChatColor.YELLOW + "/drop " + ChatColor.GRAY + "- ustawienia wlasnego dropu");
             p.sendMessage(ChatColor.YELLOW + "/schematy " + ChatColor.GRAY + "- odblokowane i brakujace schematy");
             p.sendMessage(ChatColor.YELLOW + "/kit " + ChatColor.GRAY + "- zestawy (aliasy: /kits, /zestawy)");
+            p.sendMessage(ChatColor.YELLOW + "/ranking [nick] " + ChatColor.GRAY + "- ranking PvP gracza");
+            p.sendMessage(ChatColor.YELLOW + "/ranking reset " + ChatColor.GRAY + "- reset statystyk za 64 emeraldy");
+            p.sendMessage(ChatColor.YELLOW + "/szafy " + ChatColor.GRAY + "- lista Szaf, do ktorych masz autoryzacje");
+            p.sendMessage(ChatColor.YELLOW + "/waypoint " + ChatColor.GRAY + "- ustawienia waypointow");
+            p.sendMessage(ChatColor.YELLOW + "/msg <nick> <tekst> " + ChatColor.GRAY + "- prywatna wiadomosc");
+            p.sendMessage(ChatColor.YELLOW + "/r <tekst> " + ChatColor.GRAY + "- odpowiedz na ostatnie /msg");
+            p.sendMessage(ChatColor.YELLOW + "/naprawkilof " + ChatColor.GRAY + "- napraw Magiczny Kilof");
             p.sendMessage(ChatColor.YELLOW + "/pomoc " + ChatColor.GRAY + "- lista dostepnych komend");
-            p.sendMessage(ChatColor.DARK_GRAY + "---------------------------------------");
+            p.sendMessage(ChatColor.DARK_GRAY + "------------------------------------------------");
             return true;
         }
         return false;
