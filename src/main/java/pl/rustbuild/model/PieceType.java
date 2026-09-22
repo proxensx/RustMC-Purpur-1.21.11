@@ -1003,11 +1003,11 @@ public enum PieceType {
                     } else {
 
                         /*
-                         * Sciana z potrojnym oknem jak na screenie:
+                         * Sciana z potrojnym oknem:
                          * - boczne pionowe LOG-i,
-                         * - material tieru nad i pod oknem,
-                         * - trzy szyby obok siebie w srodkowym rzedzie,
-                         * - gorna/dolna krawedz dalej zamknieta normalna sciana.
+                         * - PELNA pozioma belka OAK_LOG u gory,
+                         * - material tieru pod oknem,
+                         * - trzy szyby obok siebie w srodkowym rzedzie.
                          */
                         for (int l = 0;
                              l < HEIGHT;
@@ -1015,8 +1015,10 @@ public enum PieceType {
 
                             boolean sideFrame =
                                     i == 0 || i == SIZE - 1;
+                            boolean topFrame =
+                                    l == HEIGHT - 1;
 
-                            if (sideFrame) {
+                            if (sideFrame || topFrame) {
                                 out.add(frame(t, wx, y + l, wz));
                             } else if (l == HEIGHT / 2) {
                                 out.add(
