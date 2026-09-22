@@ -150,6 +150,8 @@ public final class RustBuildPlugin extends JavaPlugin {
         // kolejnych komend do plugin.yml. Bare /tp, /gm itd. sa przejmowane
         // przez RustMC, a namespaced vanilla dalej zostaja dostepne dla konsoli/admina.
         runtimeCommands = new RuntimeCommandManager(this);
+        PrivateMessageCommand privateMessages = new PrivateMessageCommand();
+        runtimeCommands.register("msg", Collections.<String>emptyList(), null, "Prywatna wiadomosc do gracza", privateMessages, privateMessages, true);
         runtimeCommands.register("plan", Arrays.asList("rb"), "rustbuild.admin", "Narzędzia budowania/admin", this, null, true);
         runtimeCommands.register("drop", Collections.<String>emptyList(), null, "Ustawienia dropu", drops, null, true);
         runtimeCommands.register("pomoc", Collections.<String>emptyList(), null, "Pomoc RustMC", drops, null, true);
