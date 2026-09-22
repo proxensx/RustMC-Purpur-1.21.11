@@ -49,6 +49,7 @@ public final class RustBuildPlugin extends JavaPlugin {
     private CraftingManager crafting;
     private DropManager drops;
     private BlueprintManager blueprints;
+    private ResearchTableManager researchTables;
     private BarrelManager barrels;
     private BedManager beds;
     private RankingManager ranking;
@@ -94,6 +95,10 @@ public final class RustBuildPlugin extends JavaPlugin {
 
         blueprints = new BlueprintManager(this);
         getServer().getPluginManager().registerEvents(blueprints, this);
+
+        researchTables = new ResearchTableManager(this, blueprints);
+        researchTables.load();
+        getServer().getPluginManager().registerEvents(researchTables, this);
 
         getServer().getPluginManager().registerEvents(new EnchantingManager(), this);
         beds = new BedManager(this);
@@ -182,6 +187,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         if (crafting != null) crafting.close();
         if (drops != null) drops.save();
         if (blueprints != null) blueprints.save();
+        if (researchTables != null) researchTables.close();
         if (beds != null) beds.save();
         if (ranking != null) ranking.save();
         if (sleepers != null) sleepers.close();
@@ -238,6 +244,8 @@ public final class RustBuildPlugin extends JavaPlugin {
     }
 
     public BlueprintManager blueprints() { return blueprints; }
+
+    public ResearchTableManager researchTables() { return researchTables; }
 
     public BarrelManager barrels() { return barrels; }
 
