@@ -405,6 +405,15 @@ public final class WaypointManager implements Listener, CommandExecutor {
 
         Location target = cupboardTargets.get(id);
 
+        // Po wejsciu na teren dowolnej Szafy waypoint Szafy automatycznie
+        // wraca na "zadna". Na miejscu nie potrzebujemy juz znacznika,
+        // a hologram aktywnej Szafy pokazuje jej nazwe i upkeep.
+        if (target != null && plugin.cupboards().hasTerritory(player.getLocation())) {
+            cupboardTargets.remove(id);
+            removeDisplay(cupboardDisplays.remove(id));
+            return;
+        }
+
         if (target == null) {
             removeDisplay(cupboardDisplays.remove(id));
             return;
