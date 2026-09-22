@@ -25,8 +25,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.RayTraceResult;
-import org.bukkit.util.Transformation;
-import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -178,14 +176,9 @@ public final class RockPlacementManager implements Listener {
                     entity.setInvulnerable(true);
                     entity.setVisibleByDefault(false);
 
-                    // Preview ma wygladac jak hologram modelu, a nie jak juz
-                    // postawione pelne bloki: lekko zmniejszamy kazdy voxel
-                    // i zostawiamy szczeliny miedzy nimi.
-                    Transformation transformation = entity.getTransformation();
-                    transformation.getTranslation().set(new Vector3f(0.07F, 0.07F, 0.07F));
-                    transformation.getScale().set(new Vector3f(0.86F, 0.86F, 0.86F));
-                    entity.setTransformation(transformation);
-
+                    // Pelny rozmiar 1:1. Sasiednie BlockDisplay stykaja sie
+                    // dokladnie jak prawdziwe bloki, wiec preview wyglada jak
+                    // jedna spojna skala zamiast porozsuwanych kostek.
                     entity.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
                     entity.setShadowRadius(0.0F);
                     entity.setShadowStrength(0.0F);
