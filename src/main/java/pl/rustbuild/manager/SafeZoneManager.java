@@ -77,6 +77,8 @@ public final class SafeZoneManager implements Listener {
     private final Set<UUID> insidePlayers = new HashSet<UUID>();
     private final Set<UUID> playersWithVisualBorder = new HashSet<UUID>();
     private final Map<UUID, WorldBorder> outsideVisualBorders = new HashMap<UUID, WorldBorder>();
+    private final Map<UUID, String> outsideBorderSides = new HashMap<UUID, String>();
+    private final Map<UUID, String> appliedBorderKeys = new HashMap<UUID, String>();
     private final Map<UUID, Long> borderContactSince = new HashMap<UUID, Long>();
     private final Map<UUID, Long> borderPassUntil = new HashMap<UUID, Long>();
     private WorldBorder visualBorder;
@@ -267,6 +269,7 @@ public final class SafeZoneManager implements Listener {
 
         if (isInside(location)) {
             outsideVisualBorders.remove(uuid);
+            outsideBorderSides.remove(uuid);
 
             double edgeDistance = distanceHitboxToSafeZoneEdge(player);
             if (edgeDistance <= borderPassDistance) {
@@ -276,12 +279,12 @@ public final class SafeZoneManager implements Listener {
                 }
                 // Pierwszy kontakt: border ZOSTAJE. Gracz moze sie o niego
                 // faktycznie oprzec/odbic zanim otworzymy przejscie.
-                applyBorder(player, visualBorder);
+                applyBorder(player, visualBorder, "INSIDE");
                 return;
             }
 
             borderContactSince.remove(uuid);
-            applyBorder(player, visualBorder);
+            applyBorder(player, visualBorder, "INSIDE");
             return;
         }
 
@@ -292,14 +295,13 @@ public final class SafeZoneManager implements Listener {
             return;
         }
 
-        WorldBorder proxy = createOutsideProxyBorder(location);
-        if (proxy == null) {
+        String outsideSide = outsideBorderSide(location);
+        WorldBorder proxy = getOrCreateOutsideProxyBorder(player, location, outsideSide);
+        if (proxy == null || outsideSide == null) {
             borderContactSince.remove(uuid);
             removeVisualBorder(player);
             return;
         }
-
-        outsideVisualBorders.put(uuid, proxy);
 
         if (outsideDistance <= borderPassDistance) {
             if (contactHeldLongEnough(uuid, now)) {
@@ -308,12 +310,12 @@ public final class SafeZoneManager implements Listener {
             }
             // Analogicznie od zewnatrz: najpierw widoczny/fizyczny kontakt,
             // dopiero po chwili otwieramy przejscie do Safe Zone.
-            applyBorder(player, proxy);
+            applyBorder(player, proxy, "OUT:" + outsideSide);
             return;
         }
 
         borderContactSince.remove(uuid);
-        applyBorder(player, proxy);
+        applyBorder(player, proxy, "OUT:" + outsideSide);
     }
 
     private boolean contactHeldLongEnough(UUID uuid, long now) {
@@ -339,10 +341,21 @@ public final class SafeZoneManager implements Listener {
         borderPassUntil.remove(uuid);
     }
 
-    private void applyBorder(Player player, WorldBorder border) {
-        if (player == null || border == null) return;
+    private void applyBorder(Player player, WorldBorder border, String key) {
+        if (player == null || border == null || key == null) return;
+
+        UUID uuid = player.getUniqueId();
+        String current = appliedBorderKeys.get(uuid);
+
+        // Nie wysylamy tego samego border packetu przy kazdym PlayerMoveEvent.
+        // To bylo glownym zrodlem migania/telepania sie sciany.
+        if (key.equals(current) && playersWithVisualBorder.contains(uuid)) {
+            return;
+        }
+
         player.setWorldBorder(border);
-        playersWithVisualBorder.add(player.getUniqueId());
+        playersWithVisualBorder.add(uuid);
+        appliedBorderKeys.put(uuid, key);
     }
 
     /**
@@ -400,6 +413,41 @@ public final class SafeZoneManager implements Listener {
         return Math.max(gapX, gapZ);
     }
 
+    private String outsideBorderSide(Location location) {
+        if (location == null) return null;
+
+        double dx = location.getX() - centerX;
+        double dz = location.getZ() - centerZ;
+        double overflowX = Math.max(0.0D, Math.abs(dx) - radius);
+        double overflowZ = Math.max(0.0D, Math.abs(dz) - radius);
+
+        if (overflowX <= 0.0D && overflowZ <= 0.0D) return null;
+
+        if (overflowX >= overflowZ) {
+            return dx >= 0.0D ? "EAST" : "WEST";
+        }
+        return dz >= 0.0D ? "SOUTH" : "NORTH";
+    }
+
+    private WorldBorder getOrCreateOutsideProxyBorder(Player player, Location location, String side) {
+        if (player == null || location == null || side == null) return null;
+
+        UUID uuid = player.getUniqueId();
+        WorldBorder existing = outsideVisualBorders.get(uuid);
+        String existingSide = outsideBorderSides.get(uuid);
+
+        if (existing != null && side.equals(existingSide)) {
+            return existing;
+        }
+
+        WorldBorder created = createOutsideProxyBorder(location);
+        if (created == null) return null;
+
+        outsideVisualBorders.put(uuid, created);
+        outsideBorderSides.put(uuid, side);
+        return created;
+    }
+
     /**
      * Tworzy bardzo duzy border, ktorego JEDNA bliska sciana lezy dokladnie
      * na krawedzi Safe Zone, ale caly gracz pozostaje po jego "dozwolonej"
@@ -445,8 +493,11 @@ public final class SafeZoneManager implements Listener {
 
     private void removeVisualBorder(Player player) {
         if (player == null) return;
-        outsideVisualBorders.remove(player.getUniqueId());
-        if (playersWithVisualBorder.remove(player.getUniqueId())) {
+        UUID uuid = player.getUniqueId();
+        outsideVisualBorders.remove(uuid);
+        outsideBorderSides.remove(uuid);
+        appliedBorderKeys.remove(uuid);
+        if (playersWithVisualBorder.remove(uuid)) {
             player.setWorldBorder(null);
         }
     }
@@ -662,6 +713,8 @@ public final class SafeZoneManager implements Listener {
         insidePlayers.clear();
         playersWithVisualBorder.clear();
         outsideVisualBorders.clear();
+        outsideBorderSides.clear();
+        appliedBorderKeys.clear();
         borderContactSince.clear();
         borderPassUntil.clear();
         visualBorder = null;
