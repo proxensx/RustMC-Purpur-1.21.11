@@ -108,7 +108,11 @@ safe-zone:
     enabled: true
     # Tyle blokow przed krawedzia border jest chwilowo zdejmowany,
     # aby mozna bylo przez niego normalnie przejsc.
-    pass-distance: 2.75
+    pass-distance: 2.0
+    # Jak daleko poza Safe Zone nadal widac niebieska sciane wejscia.
+    # Poza strefa uzywany jest osobny ogromny per-player proxy border,
+    # wiec nie ma czerwonego ekranu jak przy byciu poza zwyklym borderem.
+    outside-view-distance: 48
 
 # ==================================================
 # LOSOWY SPAWN / RESPAWN
