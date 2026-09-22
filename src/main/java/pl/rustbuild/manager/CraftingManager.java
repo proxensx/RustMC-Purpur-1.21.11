@@ -72,6 +72,7 @@ public final class CraftingManager {
     private final CraftRecipe pumpkinPie;
     private final CraftRecipe anvil;
     private final CraftRecipe bed;
+    private final CraftRecipe researchTable;
     private final CraftRecipe c4;
     private final CraftRecipe woodPickaxe;
     private final CraftRecipe stonePickaxe;
@@ -139,6 +140,17 @@ public final class CraftingManager {
         bed = new CraftRecipe("Lozko", Material.RED_BED, Material.OAK_LOG, 20, 80, new ItemFactory() {
             public ItemStack create() { return new ItemStack(Material.RED_BED); }
         });
+
+        researchTable = new CraftRecipe(
+                "Stol Badawczy",
+                Material.LECTERN,
+                160,
+                new ItemFactory() {
+                    public ItemStack create() { return plugin.researchTables().createItem(); }
+                },
+                new Ingredient(Material.OAK_LOG, 64),
+                new Ingredient(Material.IRON_INGOT, 8)
+        );
 
         // 2 min 30 s = 150 sekund = 3000 tickow.
         c4 = new CraftRecipe("C4", Material.TNT, Material.DIAMOND, 1, 3000, new ItemFactory() {
@@ -267,7 +279,7 @@ public final class CraftingManager {
 
         // Srodek GUI zmienia sie po wybraniu kategorii.
         if (category == 0) {
-            CraftRecipe[] rs = {plan, hammer, cupboard, furnace, chest, enchantingTable, pumpkinPie, anvil, bed};
+            CraftRecipe[] rs = {plan, hammer, cupboard, furnace, chest, enchantingTable, pumpkinPie, anvil, bed, researchTable};
             putRecipes(inv, p, rs);
         } else if (category == 1) {
             // Narzedzia w czytelnych rzedach: drewno -> kamien -> zelazo -> diament.
@@ -486,7 +498,7 @@ public final class CraftingManager {
             if (slot == 7) { openCategory(p, 2); return; }
             if (slot == 53) { openQueue(p); return; }
 
-            CraftRecipe[] all = {plan, hammer, cupboard, furnace, chest, enchantingTable, pumpkinPie, anvil, bed,
+            CraftRecipe[] all = {plan, hammer, cupboard, furnace, chest, enchantingTable, pumpkinPie, anvil, bed, researchTable,
                     woodPickaxe, stonePickaxe, ironPickaxe, diamondPickaxe,
                     woodAxe, stoneAxe, ironAxe, diamondAxe,
                     woodHoe, stoneHoe, ironHoe, diamondHoe,
