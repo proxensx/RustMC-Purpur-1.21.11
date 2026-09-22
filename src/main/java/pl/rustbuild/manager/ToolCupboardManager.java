@@ -143,6 +143,26 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     public boolean isCupboard(Block block) { return cupboards.containsKey(key(block)); }
     public UUID owner(Block block) { return cupboards.get(key(block)); }
 
+    /**
+     * Admin/test: ustawia pozostaly upkeep Szafy, na ktora patrzy gracz.
+     * Zwraca faktycznie ustawiony czas w ms albo -1, gdy gracz nie patrzy
+     * na aktywna Szafe w zasiegu 8 blokow.
+     */
+    public long setLookedAtUpkeep(Player player, long millis) {
+        if (player == null) return -1L;
+
+        Block target = player.getTargetBlockExact(8);
+        if (target == null) return -1L;
+
+        String k = key(target);
+        if (!validCupboard(k)) return -1L;
+
+        long clamped = Math.max(0L, Math.min(MAX_UPKEEP_MILLIS, millis));
+        upkeepUntil.put(k, System.currentTimeMillis() + clamped);
+        save();
+        return clamped;
+    }
+
     /** Czy gracz nadal ma autoryzacje dokladnie w tej Szafie. */
     public boolean isAuthorizedAtCupboard(Player player, Location location) {
         if (player == null || location == null || location.getWorld() == null) return false;
