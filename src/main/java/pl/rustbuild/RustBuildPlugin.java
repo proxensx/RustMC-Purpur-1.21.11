@@ -163,6 +163,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         runtimeCommands.register("tp", Collections.<String>emptyList(), "rustbuild.admin", "Teleport administracyjny", adminCommands, adminCommands, true);
         runtimeCommands.register("day", Collections.<String>emptyList(), "rustbuild.admin", "Ustawia dzien", adminCommands, adminCommands, true);
         runtimeCommands.register("gamma", Collections.<String>emptyList(), "rustbuild.admin", "Przelacza night vision", adminCommands, adminCommands, true);
+        runtimeCommands.register("naprawkilof", Collections.<String>emptyList(), null, "Naprawia zniszczony Magiczny Kilof", safeZoneTrader, null, true);
         runtimeCommands.register("ranking", Collections.<String>emptyList(), null, "Ranking PvP", ranking, ranking, true);
         runtimeCommands.register("kit", Arrays.asList("kits", "zestawy"), null, "Zestawy", kits, null, true);
         runtimeCommands.register("szafy", Arrays.asList("szafa"), null, "Lista autoryzowanych szaf", cupboards, null, true);
