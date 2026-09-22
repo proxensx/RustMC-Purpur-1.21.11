@@ -339,6 +339,8 @@ public final class DropManager implements Listener, CommandExecutor {
             p.sendMessage(ChatColor.YELLOW + "/waypoint " + ChatColor.GRAY + "- ustawienia waypointow");
             p.sendMessage(ChatColor.YELLOW + "/msg <nick> <tekst> " + ChatColor.GRAY + "- prywatna wiadomosc");
             p.sendMessage(ChatColor.YELLOW + "/r <tekst> " + ChatColor.GRAY + "- odpowiedz na ostatnie /msg");
+            p.sendMessage(ChatColor.YELLOW + "/escape " + ChatColor.GRAY + "- ucieczka po 30 s bez ruchu");
+            p.sendMessage(ChatColor.YELLOW + "/kill " + ChatColor.GRAY + "- samobojstwo, kara -10 rankingu");
             p.sendMessage(ChatColor.YELLOW + "/naprawkilof " + ChatColor.GRAY + "- napraw Magiczny Kilof");
             p.sendMessage(ChatColor.YELLOW + "/pomoc " + ChatColor.GRAY + "- lista dostepnych komend");
             p.sendMessage(ChatColor.DARK_GRAY + "------------------------------------------------");
