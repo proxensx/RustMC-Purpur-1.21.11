@@ -47,7 +47,7 @@ rocks:
   small-hp: 20000
   large-hp: 50000
   # Naturalna bryla z co najmniej tyloma blokami STONE jest traktowana jako duza.
-  large-min-blocks: 90
+  large-min-blocks: 120
 
   # Pierwsze kopniecie automatycznie wykrywa skalke
   auto-detect: true
