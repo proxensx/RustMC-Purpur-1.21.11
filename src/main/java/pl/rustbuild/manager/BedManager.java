@@ -87,21 +87,36 @@ public final class BedManager implements Listener {
 
     @EventHandler
     public void respawn(PlayerRespawnEvent e) {
-        Location bed = beds.get(e.getPlayer().getUniqueId());
-        if (bed != null && bed.getWorld() != null && bedStillExists(bed)) {
-            e.setRespawnLocation(bed.clone().add(0.5, 1.0, 0.5));
+        Location bedSpawn = activeBedSpawn(e.getPlayer());
+        if (bedSpawn != null) {
+            e.setRespawnLocation(bedSpawn);
             return;
-        }
-
-        if (bed != null) {
-            beds.remove(e.getPlayer().getUniqueId());
-            save();
         }
 
         // Bez aktywnego lozka gracz odradza sie losowo po mapie,
         // nigdy na world spawnie w Safe Zone.
         Location random = plugin.spawns() == null ? null : plugin.spawns().randomSpawn();
         if (random != null) e.setRespawnLocation(random);
+    }
+
+    /**
+     * Zwraca aktualny, bezpieczny punkt przy aktywnym lozku gracza.
+     * Uzywa tego respawn oraz /escape. Zniszczone lozko jest od razu
+     * usuwane z zapisu, zeby oba systemy zachowywaly sie identycznie.
+     */
+    public Location activeBedSpawn(Player player) {
+        if (player == null) return null;
+
+        Location bed = beds.get(player.getUniqueId());
+        if (bed == null) return null;
+
+        if (bed.getWorld() != null && bedStillExists(bed)) {
+            return bed.clone().add(0.5D, 1.0D, 0.5D);
+        }
+
+        beds.remove(player.getUniqueId());
+        save();
+        return null;
     }
 
     private boolean bedStillExists(Location loc) {
