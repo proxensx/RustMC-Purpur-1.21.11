@@ -26,7 +26,9 @@ public final class NoMobSpawnListener implements Listener {
         // Paper potrafi przepuscic ich spawn przez CreatureSpawnEvent, wiec
         // nie mozemy ich lapac razem z normalnymi mobami.
         if (event.getEntity() instanceof ArmorStand || event.getEntity() instanceof Mannequin) return;
-        if (plugin.safeZoneTrader() != null && plugin.safeZoneTrader().isVendor(event.getEntity())) return;
+        if (plugin.safeZoneTrader() != null
+                && (plugin.safeZoneTrader().isVendor(event.getEntity())
+                || plugin.safeZoneTrader().isVendorSpawn(event.getEntity()))) return;
         event.setCancelled(true);
     }
 
