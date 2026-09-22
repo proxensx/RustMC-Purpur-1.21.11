@@ -114,10 +114,14 @@ safe-zone:
 # ==================================================
 random-spawn:
   world: world
-  # Gracz bez lozka pojawia sie losowo poza Safe Zone
+  # Gracz bez lozka pojawia sie losowo poza Safe Zone i terenami baz.
   min-radius: 140
   max-radius: 1800
-  attempts: 48
+  # Ile losowych punktow sprawdzic przed deterministycznym fallbackiem.
+  attempts: 96
+  # Dodatkowy zapas od granicy terenu Szafy/TC. Przy radius=30 oznacza,
+  # ze losowy respawn nie pojawi sie blizej niz 45 blokow od aktywnej Szafy.
+  base-buffer: 15
 
 
 # ==================================================
