@@ -69,10 +69,12 @@ public final class SafeZoneManager implements Listener {
     private final boolean bossBarEnabled;
     private final boolean visualBorderEnabled;
     private final double borderPassDistance;
+    private final double borderOutsideViewDistance;
 
     private final Map<UUID, BossBar> bars = new HashMap<UUID, BossBar>();
     private final Set<UUID> insidePlayers = new HashSet<UUID>();
     private final Set<UUID> playersWithVisualBorder = new HashSet<UUID>();
+    private final Map<UUID, WorldBorder> outsideVisualBorders = new HashMap<UUID, WorldBorder>();
     private WorldBorder visualBorder;
     private BukkitTask hudTask;
 
@@ -87,8 +89,10 @@ public final class SafeZoneManager implements Listener {
         this.noBuildRadiusSquared = (long) noBuildRadius * (long) noBuildRadius;
         this.bossBarEnabled = plugin.getConfig().getBoolean("safe-zone.bossbar", true);
         this.visualBorderEnabled = plugin.getConfig().getBoolean("safe-zone.visual-border.enabled", true);
-        this.borderPassDistance = Math.max(1.5D,
-                plugin.getConfig().getDouble("safe-zone.visual-border.pass-distance", 2.75D));
+        this.borderPassDistance = Math.max(1.0D,
+                plugin.getConfig().getDouble("safe-zone.visual-border.pass-distance", 2.0D));
+        this.borderOutsideViewDistance = Math.max(8.0D,
+                plugin.getConfig().getDouble("safe-zone.visual-border.outside-view-distance", 48.0D));
 
         if (visualBorderEnabled) {
             visualBorder = Bukkit.createWorldBorder();
@@ -218,10 +222,12 @@ public final class SafeZoneManager implements Listener {
 
     /**
      * Prawdziwy vanilla WorldBorder wysylany tylko temu graczowi.
-     * Nie zmienia globalnego bordera swiata.
      *
-     * Border jest pokazywany tylko wewnatrz Safe Zone i chowany tuz przed
-     * sama krawedzia, dzieki czemu vanilla klient nie blokuje wyjscia.
+     * Wewnatrz Safe Zone gracz dostaje normalny border strefy.
+     * Na zewnatrz, gdy jest blisko, dostaje ogromny "proxy border" przesuniety
+     * tak, aby tylko jego najblizsza sciana pokrywala sie z krawedzia Safe Zone.
+     * Gracz nadal znajduje sie WEWNATRZ proxy bordera, wiec klient nie naklada
+     * czerwonego ekranu za przebywanie poza worldborderem.
      */
     private void syncVisualBorder(Player player) {
         if (!visualBorderEnabled || visualBorder == null || player == null || !player.isOnline()) {
@@ -235,20 +241,40 @@ public final class SafeZoneManager implements Listener {
         }
 
         Location location = player.getLocation();
-        if (!isInside(location)) {
+
+        if (isInside(location)) {
+            outsideVisualBorders.remove(player.getUniqueId());
+
+            double edgeDistance = distanceToSafeZoneEdge(location);
+            if (edgeDistance <= borderPassDistance) {
+                removeVisualBorder(player);
+                return;
+            }
+
+            applyBorder(player, visualBorder);
+            return;
+        }
+
+        double outsideDistance = distanceOutsideSafeZone(location);
+        if (outsideDistance > borderOutsideViewDistance || outsideDistance <= borderPassDistance) {
             removeVisualBorder(player);
             return;
         }
 
-        double edgeDistance = distanceToSafeZoneEdge(location);
-        if (edgeDistance <= borderPassDistance) {
+        WorldBorder proxy = createOutsideProxyBorder(location);
+        if (proxy == null) {
             removeVisualBorder(player);
             return;
         }
 
-        if (playersWithVisualBorder.add(player.getUniqueId())) {
-            player.setWorldBorder(visualBorder);
-        }
+        outsideVisualBorders.put(player.getUniqueId(), proxy);
+        applyBorder(player, proxy);
+    }
+
+    private void applyBorder(Player player, WorldBorder border) {
+        if (player == null || border == null) return;
+        player.setWorldBorder(border);
+        playersWithVisualBorder.add(player.getUniqueId());
     }
 
     private double distanceToSafeZoneEdge(Location location) {
@@ -257,40 +283,75 @@ public final class SafeZoneManager implements Listener {
         return Math.max(0.0D, radius - Math.max(localX, localZ));
     }
 
+    private double distanceOutsideSafeZone(Location location) {
+        double overflowX = Math.max(0.0D, Math.abs(location.getX() - centerX) - radius);
+        double overflowZ = Math.max(0.0D, Math.abs(location.getZ() - centerZ) - radius);
+
+        if (overflowX > 0.0D && overflowZ > 0.0D) {
+            return Math.sqrt(overflowX * overflowX + overflowZ * overflowZ);
+        }
+        return Math.max(overflowX, overflowZ);
+    }
+
+    /**
+     * Tworzy bardzo duzy border, ktorego JEDNA bliska sciana lezy dokladnie
+     * na krawedzi Safe Zone, ale caly gracz pozostaje po jego "dozwolonej"
+     * stronie. Pozostale 3 sciany sa tysiace blokow dalej i ich nie widac.
+     */
+    private WorldBorder createOutsideProxyBorder(Location location) {
+        final double proxySize = 20000.0D;
+        final double half = proxySize / 2.0D;
+
+        double dx = location.getX() - centerX;
+        double dz = location.getZ() - centerZ;
+        double overflowX = Math.max(0.0D, Math.abs(dx) - radius);
+        double overflowZ = Math.max(0.0D, Math.abs(dz) - radius);
+
+        if (overflowX <= 0.0D && overflowZ <= 0.0D) return null;
+
+        WorldBorder border = Bukkit.createWorldBorder();
+
+        // W rogu wybieramy blizsza/dominujaca krawedz Safe Zone.
+        if (overflowX >= overflowZ) {
+            double boundaryX = centerX + (dx >= 0.0D ? radius : -radius);
+            double proxyCenterX = dx >= 0.0D
+                    ? boundaryX + half   // zachodnia sciana proxy = wschodnia sciana Safe Zone
+                    : boundaryX - half;  // wschodnia sciana proxy = zachodnia sciana Safe Zone
+
+            border.setCenter(proxyCenterX, centerZ);
+        } else {
+            double boundaryZ = centerZ + (dz >= 0.0D ? radius : -radius);
+            double proxyCenterZ = dz >= 0.0D
+                    ? boundaryZ + half
+                    : boundaryZ - half;
+
+            border.setCenter(centerX, proxyCenterZ);
+        }
+
+        border.setSize(proxySize);
+        border.setWarningDistance(0);
+        border.setWarningTime(0);
+        border.setDamageAmount(0.0D);
+        border.setDamageBuffer(1000000.0D);
+        return border;
+    }
+
     private void removeVisualBorder(Player player) {
         if (player == null) return;
+        outsideVisualBorders.remove(player.getUniqueId());
         if (playersWithVisualBorder.remove(player.getUniqueId())) {
             player.setWorldBorder(null);
         }
     }
 
     /**
-     * PlayerMoveEvent dziala szybciej niz HUD task. Gdy gracz dochodzi do
-     * samej sciany, zdejmujemy virtual border zanim klient zdazy go zatrzymac.
+     * PlayerMoveEvent przelicza border od razu przy ruchu, zeby przejscie
+     * przez krawedz bylo plynne z obu stron.
      */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onMove(PlayerMoveEvent event) {
         if (!visualBorderEnabled || visualBorder == null || event.getTo() == null) return;
-
-        Player player = event.getPlayer();
-        if (!player.getWorld().getName().equalsIgnoreCase(worldName)) {
-            removeVisualBorder(player);
-            return;
-        }
-
-        Location to = event.getTo();
-
-        if (!isInside(to)) {
-            removeVisualBorder(player);
-            return;
-        }
-
-        if (distanceToSafeZoneEdge(to) <= borderPassDistance) {
-            removeVisualBorder(player);
-        } else if (!playersWithVisualBorder.contains(player.getUniqueId())) {
-            player.setWorldBorder(visualBorder);
-            playersWithVisualBorder.add(player.getUniqueId());
-        }
+        syncVisualBorder(event.getPlayer());
     }
 
     @EventHandler
@@ -491,6 +552,7 @@ public final class SafeZoneManager implements Listener {
         bars.clear();
         insidePlayers.clear();
         playersWithVisualBorder.clear();
+        outsideVisualBorders.clear();
         visualBorder = null;
     }
 }
