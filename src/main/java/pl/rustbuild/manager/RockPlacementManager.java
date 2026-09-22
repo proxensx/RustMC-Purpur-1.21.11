@@ -10,7 +10,6 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.block.Block;
-import org.bukkit.block.BlockFace;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -28,53 +27,35 @@ import org.bukkit.util.RayTraceResult;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Crafted resource rocks:
  * - POLISHED_GRANITE = Mala Skalka
  * - POLISHED_ANDESITE = Duza Skalka
- * - po wzieciu do reki gracz widzi prywatny glass preview,
- * - PPM stawia regularny ksztalt ze STONE i od razu rejestruje resource-node.
+ * - po wzieciu do reki gracz widzi prywatny preview 1:1 z PRAWDZIWYCH materialow,
+ * - PPM stawia dokladnie ten sam model, ktory byl widoczny w preview,
+ * - rozmiary sa regularne i szerokie; losuje sie glownie "skora" materialowa.
  */
 public final class RockPlacementManager implements Listener {
 
     public static final String SMALL_NAME = ChatColor.GOLD + "Mala Skalka";
     public static final String LARGE_NAME = ChatColor.GOLD + "Duza Skalka";
 
-    private static final int[][] SMALL_SHAPE = {
-            {0,0,0},
-            {1,0,0},{-1,0,0},{0,0,1},{0,0,-1},
-            {1,0,1},{-1,0,1},{1,0,-1},{-1,0,-1},
-            {0,1,0},{1,1,0},{-1,1,0},{0,1,1},{0,1,-1},
-            {0,2,0}
-    };
-
-    private static final int[][] LARGE_SHAPE = {
-            {0,0,0},
-            {1,0,0},{-1,0,0},{0,0,1},{0,0,-1},
-            {1,0,1},{-1,0,1},{1,0,-1},{-1,0,-1},
-            {2,0,0},{-2,0,0},{0,0,2},{0,0,-2},
-            {2,0,1},{2,0,-1},{-2,0,1},{-2,0,-1},
-            {1,0,2},{-1,0,2},{1,0,-2},{-1,0,-2},
-
-            {0,1,0},
-            {1,1,0},{-1,1,0},{0,1,1},{0,1,-1},
-            {1,1,1},{-1,1,1},{1,1,-1},{-1,1,-1},
-            {2,1,0},{-2,1,0},{0,1,2},{0,1,-2},
-
-            {0,2,0},
-            {1,2,0},{-1,2,0},{0,2,1},{0,2,-1},
-            {1,2,1},{-1,2,-1},
-
-            {0,3,0},{1,3,0},{0,3,-1}
-    };
+    // Mala: 7x5 footprint, maksymalnie 3 bloki wysokosci.
+    // Duza: 9x7 footprint, maksymalnie 4 bloki wysokosci.
+    private static final List<int[]> SMALL_SHAPE = buildShape(false);
+    private static final List<int[]> LARGE_SHAPE = buildShape(true);
 
     private final RustBuildPlugin plugin;
     private final Map<UUID, List<BlockDisplay>> previews = new HashMap<UUID, List<BlockDisplay>>();
     private final Map<UUID, String> previewSignatures = new HashMap<UUID, String>();
+    private final Map<UUID, Long> previewSeeds = new HashMap<UUID, Long>();
+    private final Map<UUID, Boolean> previewKinds = new HashMap<UUID, Boolean>();
     private final BukkitTask task;
 
     public RockPlacementManager(RustBuildPlugin plugin) {
@@ -90,13 +71,15 @@ public final class RockPlacementManager implements Listener {
 
     public static ItemStack createSmallRockItem() {
         return named(Material.POLISHED_GRANITE, SMALL_NAME,
-                ChatColor.GRAY + "PPM - postaw regularna mala skalke",
+                ChatColor.GRAY + "PPM - postaw mala skalke",
+                ChatColor.GRAY + "Podglad pokazuje dokladny wyglad 1:1",
                 ChatColor.DARK_GRAY + "HP po postawieniu: 20000");
     }
 
     public static ItemStack createLargeRockItem() {
         return named(Material.POLISHED_ANDESITE, LARGE_NAME,
-                ChatColor.GRAY + "PPM - postaw regularna duza skalke",
+                ChatColor.GRAY + "PPM - postaw duza skalke",
+                ChatColor.GRAY + "Podglad pokazuje dokladny wyglad 1:1",
                 ChatColor.DARK_GRAY + "HP po postawieniu: 50000");
     }
 
@@ -136,15 +119,18 @@ public final class RockPlacementManager implements Listener {
         for (Player player : plugin.getServer().getOnlinePlayers()) {
             ItemStack held = player.getInventory().getItemInMainHand();
             boolean large = isLargeRockItem(held);
+            boolean small = isSmallRockItem(held);
 
-            if (!large && !isSmallRockItem(held)) {
-                clearPreview(player);
+            if (!large && !small) {
+                clearPreview(player, true);
                 continue;
             }
 
+            long seed = ensurePreviewSeed(player, large);
             PlacementTarget target = target(player, large);
+
             if (target == null) {
-                clearPreview(player);
+                clearDisplays(player);
                 continue;
             }
 
@@ -153,23 +139,25 @@ public final class RockPlacementManager implements Listener {
                     + ":" + target.base.getBlockY()
                     + ":" + target.base.getBlockZ()
                     + ":" + large
-                    + ":" + target.valid;
+                    + ":" + target.valid
+                    + ":" + seed;
 
             if (signature.equals(previewSignatures.get(player.getUniqueId()))) {
                 continue;
             }
 
-            clearPreview(player);
+            clearDisplays(player);
             previewSignatures.put(player.getUniqueId(), signature);
 
-            Material glass = target.valid
-                    ? Material.LIME_STAINED_GLASS
-                    : Material.RED_STAINED_GLASS;
-
+            Map<Location, Material> model = modelAt(target.base, large, seed);
             List<BlockDisplay> list = new ArrayList<BlockDisplay>();
-            for (Location location : shapeLocations(target.base, large)) {
+
+            for (Map.Entry<Location, Material> entry : model.entrySet()) {
+                Location location = entry.getKey();
+                Material material = entry.getValue();
+
                 BlockDisplay display = location.getWorld().spawn(location, BlockDisplay.class, entity -> {
-                    entity.setBlock(glass.createBlockData());
+                    entity.setBlock(material.createBlockData());
                     entity.setPersistent(false);
                     entity.setInvulnerable(true);
                     entity.setVisibleByDefault(false);
@@ -183,6 +171,10 @@ public final class RockPlacementManager implements Listener {
             }
 
             previews.put(player.getUniqueId(), list);
+
+            if (!target.valid) {
+                ActionBar.send(player, ChatColor.RED + "Tu nie mozna postawic skalki.");
+            }
         }
     }
 
@@ -200,6 +192,7 @@ public final class RockPlacementManager implements Listener {
         event.setUseItemInHand(Event.Result.DENY);
 
         Player player = event.getPlayer();
+        long seed = ensurePreviewSeed(player, large);
         PlacementTarget target = target(player, large);
 
         if (target == null || !target.valid) {
@@ -208,9 +201,9 @@ public final class RockPlacementManager implements Listener {
             return;
         }
 
-        List<Location> blocks = shapeLocations(target.base, large);
+        Map<Location, Material> model = modelAt(target.base, large, seed);
 
-        if (!plugin.rocks().registerPlacedRock(blocks, large)) {
+        if (!plugin.rocks().registerPlacedRock(model, large)) {
             ActionBar.send(player, ChatColor.RED + "Nie udalo sie postawic skalki.");
             return;
         }
@@ -225,11 +218,14 @@ public final class RockPlacementManager implements Listener {
             }
         }
 
-        clearPreview(player);
+        // Nastepna sztuka z tego samego stacka dostanie nowa mieszanke materialow.
+        clearPreview(player, true);
         player.playSound(target.base, Sound.BLOCK_STONE_PLACE, 1.0F, large ? 0.72F : 0.92F);
         ActionBar.send(
                 player,
-                ChatColor.GREEN + (large ? "Postawiono DUZA SKALKE - 50000 HP" : "Postawiono MALA SKALKE - 20000 HP")
+                ChatColor.GREEN + (large
+                        ? "Postawiono DUZA SKALKE - 50000 HP"
+                        : "Postawiono MALA SKALKE - 20000 HP")
         );
     }
 
@@ -239,13 +235,7 @@ public final class RockPlacementManager implements Listener {
             return null;
         }
 
-        Block hit = trace.getHitBlock();
-        BlockFace face = trace.getHitBlockFace();
-        Block baseBlock = hit.getRelative(face);
-
-        // Najbardziej naturalne stawianie jest na gornej powierzchni.
-        // Boczne klikniecie moze nadal zadzialac, ale tylko jesli ksztalt ma
-        // prawdziwe podloze pod swoim srodkiem.
+        Block baseBlock = trace.getHitBlock().getRelative(trace.getHitBlockFace());
         Location base = baseBlock.getLocation();
         boolean valid = validate(player, base, large);
 
@@ -264,12 +254,8 @@ public final class RockPlacementManager implements Listener {
             return false;
         }
 
-        Block below = base.getBlock().getRelative(BlockFace.DOWN);
-        if (!below.getType().isSolid()) {
-            return false;
-        }
-
-        for (Location location : shapeLocations(base, large)) {
+        for (int[] offset : shape(large)) {
+            Location location = base.clone().add(offset[0], offset[1], offset[2]);
             Block block = location.getBlock();
             Material type = block.getType();
 
@@ -287,23 +273,111 @@ public final class RockPlacementManager implements Listener {
             if (structure != null) {
                 return false;
             }
+
+            // Caly dolny footprint musi miec ziemie pod soba, zeby szeroka
+            // skala nie wisiala w powietrzu na zboczu.
+            if (offset[1] == 0
+                    && !block.getRelative(0, -1, 0).getType().isSolid()) {
+                return false;
+            }
         }
 
         return true;
     }
 
-    private List<Location> shapeLocations(Location base, boolean large) {
-        int[][] shape = large ? LARGE_SHAPE : SMALL_SHAPE;
-        List<Location> out = new ArrayList<Location>(shape.length);
+    private long ensurePreviewSeed(Player player, boolean large) {
+        UUID uuid = player.getUniqueId();
+        Boolean previousKind = previewKinds.get(uuid);
+        Long current = previewSeeds.get(uuid);
 
-        for (int[] offset : shape) {
-            out.add(base.clone().add(offset[0], offset[1], offset[2]));
+        if (current == null || previousKind == null || previousKind.booleanValue() != large) {
+            current = ThreadLocalRandom.current().nextLong();
+            previewSeeds.put(uuid, current);
+            previewKinds.put(uuid, large);
+            clearDisplays(player);
+        }
+
+        return current.longValue();
+    }
+
+    private Map<Location, Material> modelAt(Location base, boolean large, long seed) {
+        Map<Location, Material> model = new LinkedHashMap<Location, Material>();
+
+        for (int[] offset : shape(large)) {
+            Location location = base.clone().add(offset[0], offset[1], offset[2]);
+            model.put(location, materialFor(seed, offset[0], offset[1], offset[2], large));
+        }
+
+        return model;
+    }
+
+    private Material materialFor(long seed, int x, int y, int z, boolean large) {
+        long value = seed
+                ^ ((long) x * 0x9E3779B97F4A7C15L)
+                ^ ((long) y * 0xC2B2AE3D27D4EB4FL)
+                ^ ((long) z * 0x165667B19E3779F9L)
+                ^ (large ? 0x6A09E667F3BCC909L : 0xBB67AE8584CAA73BL);
+
+        value ^= value >>> 30;
+        value *= 0xBF58476D1CE4E5B9L;
+        value ^= value >>> 27;
+        value *= 0x94D049BB133111EBL;
+        value ^= value >>> 31;
+
+        int roll = (int) Math.floorMod(value, 100L);
+
+        if (roll < 42) return Material.STONE;
+        if (roll < 64) return Material.ANDESITE;
+        if (roll < 77) return Material.GRANITE;
+        if (roll < 88) return Material.BLACKSTONE;
+        if (roll < 96) return Material.TUFF;
+        return Material.COBBLED_DEEPSLATE;
+    }
+
+    private static List<int[]> shape(boolean large) {
+        return large ? LARGE_SHAPE : SMALL_SHAPE;
+    }
+
+    private static List<int[]> buildShape(boolean large) {
+        List<int[]> out = new ArrayList<int[]>();
+
+        int maxX = large ? 4 : 3;
+        int maxZ = large ? 3 : 2;
+        int maxY = large ? 3 : 2;
+
+        for (int y = 0; y <= maxY; y++) {
+            for (int x = -maxX; x <= maxX; x++) {
+                for (int z = -maxZ; z <= maxZ; z++) {
+                    double nx = x / (double) maxX;
+                    double nz = z / (double) maxZ;
+                    double radial = nx * nx + nz * nz;
+
+                    double limit;
+                    if (large) {
+                        limit = y == 0 ? 1.18D
+                                : (y == 1 ? 0.93D
+                                : (y == 2 ? 0.56D : 0.22D));
+                    } else {
+                        limit = y == 0 ? 1.18D
+                                : (y == 1 ? 0.76D : 0.25D);
+                    }
+
+                    if (radial > limit) continue;
+
+                    // Kilka stalych "odgryzien" krawedzi, zeby model byl szeroki
+                    // i skalisty zamiast wygladac jak idealna polkula.
+                    int notch = Math.floorMod(x * 17 + z * 31 + y * 13 + (large ? 7 : 3), 19);
+                    if (y > 0 && radial > limit * 0.72D && notch <= 2) continue;
+
+                    out.add(new int[]{x, y, z});
+                }
+            }
         }
 
         return out;
     }
 
-    private void clearPreview(Player player) {
+    private void clearDisplays(Player player) {
         if (player == null) return;
 
         List<BlockDisplay> list = previews.remove(player.getUniqueId());
@@ -318,9 +392,20 @@ public final class RockPlacementManager implements Listener {
         previewSignatures.remove(player.getUniqueId());
     }
 
+    private void clearPreview(Player player, boolean resetModel) {
+        if (player == null) return;
+        clearDisplays(player);
+
+        if (resetModel) {
+            UUID uuid = player.getUniqueId();
+            previewSeeds.remove(uuid);
+            previewKinds.remove(uuid);
+        }
+    }
+
     @EventHandler
     public void quit(PlayerQuitEvent event) {
-        clearPreview(event.getPlayer());
+        clearPreview(event.getPlayer(), true);
     }
 
     public void close() {
@@ -336,6 +421,8 @@ public final class RockPlacementManager implements Listener {
 
         previews.clear();
         previewSignatures.clear();
+        previewSeeds.clear();
+        previewKinds.clear();
     }
 
     private static final class PlacementTarget {
