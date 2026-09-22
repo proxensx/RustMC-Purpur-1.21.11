@@ -25,11 +25,13 @@ import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.scheduler.BukkitTask;
@@ -71,9 +73,9 @@ public final class SafeZoneManager implements Listener {
         this.worldName = plugin.getConfig().getString("safe-zone.world", "world");
         this.centerX = plugin.getConfig().getInt("safe-zone.center-x", 0);
         this.centerZ = plugin.getConfig().getInt("safe-zone.center-z", 0);
-        this.radius = Math.max(64, plugin.getConfig().getInt("safe-zone.radius", 64));
+        this.radius = Math.max(76, plugin.getConfig().getInt("safe-zone.radius", 76));
         this.radiusSquared = (long) radius * (long) radius;
-        this.noBuildRadius = Math.max(radius, plugin.getConfig().getInt("safe-zone.no-build-radius", 120));
+        this.noBuildRadius = Math.max(radius, plugin.getConfig().getInt("safe-zone.no-build-radius", 132));
         this.noBuildRadiusSquared = (long) noBuildRadius * (long) noBuildRadius;
         this.bossBarEnabled = plugin.getConfig().getBoolean("safe-zone.bossbar", true);
     }
@@ -141,7 +143,15 @@ public final class SafeZoneManager implements Listener {
             UUID uuid = player.getUniqueId();
 
             if (!isInside(player.getLocation())) {
-                insidePlayers.remove(uuid);
+                if (insidePlayers.remove(uuid)) {
+                    player.sendTitle(
+                            ChatColor.RED + "" + ChatColor.BOLD + "OPUSCILES TEREN SAFEZONE",
+                            ChatColor.GREEN + "" + ChatColor.BOLD + "PVP ON",
+                            8,
+                            42,
+                            10
+                    );
+                }
                 hide(player);
                 continue;
             }
@@ -212,6 +222,44 @@ public final class SafeZoneManager implements Listener {
         if (!isInside(event.getBlockPlaced())) return;
         if (event.getPlayer().getGameMode() == GameMode.CREATIVE) return;
         event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onInteract(PlayerInteractEvent event) {
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getClickedBlock() == null) return;
+        if (!isInside(event.getClickedBlock())) return;
+
+        Block block = event.getClickedBlock();
+        Material type = block.getType();
+
+        // Kontenery (chest/barrel/furnace/hopper itd.) oraz wszystkie glowne
+        // stanowiska pracy sa w Safe Zone tylko dekoracja. Handel odbywa sie
+        // przez dedykowanych NPC, a nie przez vanilla bloki.
+        boolean inventoryBlock = block.getState() instanceof org.bukkit.inventory.InventoryHolder;
+        boolean workstation = switch (type) {
+            case CRAFTING_TABLE,
+                 ANVIL, CHIPPED_ANVIL, DAMAGED_ANVIL,
+                 ENCHANTING_TABLE,
+                 SMITHING_TABLE,
+                 STONECUTTER,
+                 GRINDSTONE,
+                 LOOM,
+                 CARTOGRAPHY_TABLE,
+                 FLETCHING_TABLE,
+                 BELL,
+                 LECTERN,
+                 BEACON,
+                 BREWING_STAND,
+                 COMPOSTER -> true;
+            default -> false;
+        };
+
+        if (!inventoryBlock && !workstation) return;
+
+        event.setCancelled(true);
+        event.getPlayer().sendMessage(
+                ChatColor.RED + "Nie mozesz korzystac z tego bloku na terenie Safe Zone."
+        );
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
