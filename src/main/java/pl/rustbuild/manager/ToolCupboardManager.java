@@ -495,10 +495,8 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
 
     private String escapeMiniMessage(String value) {
         if (value == null) return "";
-        return value
-                .replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;");
+        // Nazwy Szaf sa zwyklym tekstem, nie MiniMessage.
+        return value.replace("<", "").replace(">", "");
     }
 
     private void removeActiveHologram(String k) {
