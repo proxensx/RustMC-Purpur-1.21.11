@@ -1,5 +1,8 @@
 package pl.rustbuild.manager;
 
+import io.papermc.paper.scoreboard.numbers.NumberFormat;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.Style;
 import pl.rustbuild.RustBuildPlugin;
 import pl.rustbuild.build.Placer;
 import org.bukkit.Bukkit;
@@ -317,6 +320,9 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
 
         objective.setDisplayName(ChatColor.GRAY + "Ranking");
         objective.setDisplaySlot(DisplaySlot.BELOW_NAME);
+        // 1.21 Paper/Purpur pozwala stylowac sama liczbe score.
+        // Nick -> biala liczba -> szare "Ranking", jak w referencji.
+        objective.numberFormat(NumberFormat.styled(Style.style(NamedTextColor.WHITE)));
 
         for (Player target : Bukkit.getOnlinePlayers()) {
             Stat targetStat = stat(target);
