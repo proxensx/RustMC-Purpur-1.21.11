@@ -177,7 +177,7 @@ public final class BuildManager {
          * raidowac przez jego normalne bloki/sciane.
          */
         if ((structure.type == PieceType.DOORWAY
-                && spec.mat == Material.IRON_DOOR)
+                && (spec.mat == Material.IRON_DOOR || spec.mat == Material.AIR))
                 || (structure.type == PieceType.GATEWAY
                 && spec.mat == Material.OAK_FENCE_GATE)
                 || ((structure.type == PieceType.WINDOW
@@ -505,10 +505,24 @@ public final class BuildManager {
             if (place
                     && owners.size() == 1) {
 
-                render(
-                        world,
-                        entry.getValue()
-                );
+                BlockSpec placedSpec = entry.getValue();
+
+                if (type == PieceType.DOORWAY
+                        && placedSpec.mat == Material.AIR) {
+                    // Logiczny slot drzwi ma byc pusty przy pierwszym stawianiu
+                    // Doorwaya. Pozniej refresh/upgrade nie moze juz kasowac
+                    // recznie postawionych crafted drzwi.
+                    world.getBlockAt(
+                            placedSpec.x,
+                            placedSpec.y,
+                            placedSpec.z
+                    ).setType(Material.AIR, false);
+                } else {
+                    render(
+                            world,
+                            placedSpec
+                    );
+                }
             }
         }
 
@@ -1285,6 +1299,13 @@ public final class BuildManager {
             }
         }
 
+        // AIR w Doorwayu jest tylko logicznym slotem na osobno craftowane drzwi.
+        // Nie renderujemy go podczas refresh/upgrade, bo skasowalby drzwi,
+        // ktore gracz legalnie postawil w tym slocie.
+        if (visible.mat == Material.AIR) {
+            return;
+        }
+
         pl.rustbuild.util.BlockDataUtil.set(
                 world.getBlockAt(block.x, block.y, block.z),
                 visible.mat,
@@ -1506,22 +1527,37 @@ public final class BuildManager {
                         );
                     }
 
+                    int blockX = Integer.parseInt(split[0]);
+                    int blockY = Integer.parseInt(split[1]);
+                    int blockZ = Integer.parseInt(split[2]);
+                    byte blockData = Byte.parseByte(split[4]);
+                    Material savedMaterial =
+                            pl.rustbuild.util.MaterialCompat.fromSavedName(
+                                    split[3],
+                                    blockData
+                            );
+
+                    /*
+                     * Migracja starego Doorwaya: dawniej IRON_DOOR byl czescia
+                     * samej konstrukcji. Od teraz to osobny crafted item, wiec
+                     * stare automatyczne drzwi zmieniamy na logiczny AIR slot
+                     * i usuwamy fizyczny blok ze swiata tylko podczas migracji.
+                     */
+                    if (type == PieceType.DOORWAY
+                            && savedMaterial == Material.IRON_DOOR) {
+                        savedMaterial = Material.AIR;
+                        blockData = 0;
+                        world.getBlockAt(blockX, blockY, blockZ)
+                                .setType(Material.AIR, false);
+                    }
+
                     saved.add(
                             new BlockSpec(
-                                    Integer.parseInt(
-                                            split[0]),
-
-                                    Integer.parseInt(
-                                            split[1]),
-
-                                    Integer.parseInt(
-                                            split[2]),
-
-                                    pl.rustbuild.util.MaterialCompat.fromSavedName(
-                                            split[3], Byte.parseByte(split[4])),
-
-                                    Byte.parseByte(
-                                            split[4])
+                                    blockX,
+                                    blockY,
+                                    blockZ,
+                                    savedMaterial,
+                                    blockData
                             )
                     );
                 }
