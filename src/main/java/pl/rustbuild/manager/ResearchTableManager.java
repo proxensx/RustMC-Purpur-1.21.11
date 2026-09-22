@@ -37,6 +37,8 @@ public final class ResearchTableManager implements Listener {
 
     private static final String CONFIRM_TITLE =
             ChatColor.GOLD + "Stol Badawczy " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Potwierdzenie";
+    private static final String WITHDRAW_TITLE =
+            ChatColor.GOLD + "Stol Badawczy " + ChatColor.DARK_GRAY + "» " + ChatColor.RED + "Przerwij badanie";
 
     private static final int YES_SLOT = 11;
     private static final int ITEM_SLOT = 13;
@@ -50,6 +52,7 @@ public final class ResearchTableManager implements Listener {
     private final Map<String, TableData> tables = new HashMap<String, TableData>();
     private final Map<String, BukkitTask> running = new HashMap<String, BukkitTask>();
     private final Map<UUID, PendingResearch> pending = new HashMap<UUID, PendingResearch>();
+    private final Map<UUID, PendingWithdrawal> pendingWithdrawals = new HashMap<UUID, PendingWithdrawal>();
     private final Random random = new Random();
 
     public ResearchTableManager(RustBuildPlugin plugin, BlueprintManager blueprints) {
@@ -109,9 +112,7 @@ public final class ResearchTableManager implements Listener {
         Player p = e.getPlayer();
 
         if (data.state == State.RESEARCHING) {
-            p.sendMessage(ChatColor.YELLOW + "Badanie jest jeszcze w toku: "
-                    + ChatColor.WHITE + formatTime(data.remainingTicks));
-            p.playSound(block.getLocation(), Sound.BLOCK_NOTE_BLOCK_HAT, 0.5f, 1.4f);
+            openWithdrawalConfirmation(p, data);
             return;
         }
 
@@ -190,6 +191,49 @@ public final class ResearchTableManager implements Listener {
         p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.1f);
     }
 
+    private void openWithdrawalConfirmation(Player p, TableData data) {
+        if (data.shownItem == null || data.shownItem.getType() == Material.AIR) {
+            p.sendMessage(ChatColor.RED + "Nie ma przedmiotu do wyciagniecia z tego stolu.");
+            return;
+        }
+
+        pendingWithdrawals.put(p.getUniqueId(), new PendingWithdrawal(data.key()));
+
+        Inventory inv = Bukkit.createInventory(null, 27, WITHDRAW_TITLE);
+        ItemStack glass = menuItem(Material.BLACK_STAINED_GLASS_PANE, "<dark_gray> </dark_gray>");
+        for (int i = 0; i < inv.getSize(); i++) inv.setItem(i, glass);
+
+        inv.setItem(YES_SLOT, menuItem(
+                Material.LIME_CONCRETE,
+                "<green><bold>TAK - WYCIAGNIJ ITEM</bold></green>",
+                "<red>Badanie zostanie przerwane.</red>",
+                "<gray>Przedmiot wroci do Twojego ekwipunku.</gray>"
+        ));
+
+        ItemStack preview = data.shownItem.clone();
+        preview.setAmount(1);
+        ItemMeta meta = preview.getItemMeta();
+        if (meta != null) {
+            List<Component> lore = new ArrayList<Component>();
+            lore.add(Text.mini("<yellow><bold>BADANIE W TOKU</bold></yellow>"));
+            lore.add(Text.mini("<gray>Pozostalo: <white>" + formatTime(data.remainingTicks) + "</white></gray>"));
+            lore.add(Component.empty());
+            lore.add(Text.mini("<red>Wyjecie przedmiotu przerwie badanie.</red>"));
+            meta.lore(lore);
+            preview.setItemMeta(meta);
+        }
+        inv.setItem(ITEM_SLOT, preview);
+
+        inv.setItem(NO_SLOT, menuItem(
+                Material.RED_CONCRETE,
+                "<red><bold>NIE - KONTYNUUJ BADANIE</bold></red>",
+                "<gray>Zamknij menu i zostaw przedmiot w stole.</gray>"
+        ));
+
+        p.openInventory(inv);
+        p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 1.15f);
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onConfirmClick(InventoryClickEvent e) {
         if (!CONFIRM_TITLE.equals(e.getView().getTitle())) return;
@@ -241,14 +285,70 @@ public final class ResearchTableManager implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
+    public void onWithdrawClick(InventoryClickEvent e) {
+        if (!WITHDRAW_TITLE.equals(e.getView().getTitle())) return;
+        e.setCancelled(true);
+        if (!(e.getWhoClicked() instanceof Player)) return;
+
+        Player p = (Player) e.getWhoClicked();
+        if (e.getRawSlot() < 0 || e.getRawSlot() >= e.getView().getTopInventory().getSize()) return;
+
+        if (e.getRawSlot() == NO_SLOT) {
+            pendingWithdrawals.remove(p.getUniqueId());
+            p.closeInventory();
+            p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.8f, 0.8f);
+            return;
+        }
+
+        if (e.getRawSlot() != YES_SLOT) return;
+
+        PendingWithdrawal choice = pendingWithdrawals.remove(p.getUniqueId());
+        p.closeInventory();
+
+        if (choice == null) {
+            p.sendMessage(ChatColor.RED + "To potwierdzenie wygaslo.");
+            return;
+        }
+
+        TableData data = tables.get(choice.tableKey);
+        if (data == null || data.block() == null || data.block().getType() != Material.LECTERN) {
+            p.sendMessage(ChatColor.RED + "Ten stol badawczy nie jest juz dostepny.");
+            return;
+        }
+
+        if (data.state != State.RESEARCHING || data.shownItem == null || data.shownItem.getType() == Material.AIR) {
+            p.sendMessage(ChatColor.YELLOW + "To badanie nie jest juz w toku.");
+            return;
+        }
+
+        ItemStack returned = data.shownItem.clone();
+        returned.setAmount(1);
+
+        cancelTask(data);
+        reset(data);
+        give(p, returned);
+        save();
+
+        p.playSound(p.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.9f, 1.1f);
+        p.sendMessage(ChatColor.GREEN + "Wyjeto przedmiot ze Stolu Badawczego. "
+                + ChatColor.YELLOW + "Badanie zostalo przerwane.");
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onConfirmDrag(InventoryDragEvent e) {
-        if (CONFIRM_TITLE.equals(e.getView().getTitle())) e.setCancelled(true);
+        if (CONFIRM_TITLE.equals(e.getView().getTitle())
+                || WITHDRAW_TITLE.equals(e.getView().getTitle())) {
+            e.setCancelled(true);
+        }
     }
 
     @EventHandler
     public void onConfirmClose(InventoryCloseEvent e) {
         if (CONFIRM_TITLE.equals(e.getView().getTitle())) {
             pending.remove(e.getPlayer().getUniqueId());
+        }
+        if (WITHDRAW_TITLE.equals(e.getView().getTitle())) {
+            pendingWithdrawals.remove(e.getPlayer().getUniqueId());
         }
     }
 
@@ -261,6 +361,7 @@ public final class ResearchTableManager implements Listener {
         cancelTask(data);
         removeVisuals(data);
         pending.entrySet().removeIf(entry -> data.key().equals(entry.getValue().tableKey));
+        pendingWithdrawals.entrySet().removeIf(entry -> data.key().equals(entry.getValue().tableKey));
         e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation().add(0.5, 0.4, 0.5), createItem());
         save();
     }
@@ -470,7 +571,8 @@ public final class ResearchTableManager implements Listener {
                     "<gold><bold>Stol Badawczy</bold></gold>\n"
                             + "<yellow>Badanie: " + name + "</yellow>\n"
                             + "<gray>Czas: <white>" + formatTime(data.remainingTicks) + "</white></gray>\n"
-                            + "<gray>Szansa: <white>" + format(chance) + "%</white></gray>"
+                            + "<gray>Szansa: <white>" + format(chance) + "%</white></gray>\n"
+                            + "<white>PPM - wyjmij item i przerwij</white>"
             );
         }
 
@@ -595,6 +697,7 @@ public final class ResearchTableManager implements Listener {
         for (BukkitTask task : running.values()) task.cancel();
         running.clear();
         pending.clear();
+        pendingWithdrawals.clear();
         save();
 
         for (TableData data : tables.values()) removeVisuals(data);
@@ -602,6 +705,14 @@ public final class ResearchTableManager implements Listener {
 
     private enum State {
         IDLE, RESEARCHING, SUCCESS, FAILED
+    }
+
+    private static final class PendingWithdrawal {
+        final String tableKey;
+
+        PendingWithdrawal(String tableKey) {
+            this.tableKey = tableKey;
+        }
     }
 
     private static final class PendingResearch {
