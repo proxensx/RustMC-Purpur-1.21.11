@@ -188,7 +188,8 @@ public final class CraftingListener implements Listener {
                 || type == Material.ENCHANTING_TABLE
                 || type == Material.ANVIL
                 || isBed(type)
-                || type == Material.SPONGE) {
+                || type == Material.SPONGE
+                || (type == Material.IRON_DOOR && isDoorwayDoorSlot(e.getBlockPlaced()))) {
             return;
         }
 
@@ -196,6 +197,34 @@ public final class CraftingListener implements Listener {
         // stawiane jako zwykly vanilla blok.
         e.setCancelled(true);
         ActionBar.send(e.getPlayer(), ChatColor.RED + "Nie mozesz stawiac tego bloku na mapie");
+    }
+
+    /**
+     * Craftowane Drzwi sa jedynym dodatkowym blokiem, ktory wolno recznie
+     * postawic na mapie, ale tylko w logicznym AIR slocie konstrukcji DOORWAY.
+     * Dokladna autoryzacje i orientacje drzwi sprawdza DoorListener.
+     */
+    private boolean isDoorwayDoorSlot(Block block) {
+        if (block == null) return false;
+
+        for (Structure structure : plugin.manager().occupants(
+                block.getWorld().getName(),
+                block.getX(),
+                block.getY(),
+                block.getZ())) {
+
+            if (structure.type != PieceType.DOORWAY) continue;
+
+            BlockSpec spec = structure.blocks.get(
+                    BuildManager.key(block.getX(), block.getY(), block.getZ())
+            );
+
+            if (spec != null && spec.mat == Material.AIR) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // =========================================================
