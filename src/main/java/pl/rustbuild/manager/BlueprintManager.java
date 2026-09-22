@@ -56,11 +56,22 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
         add("enchanting_table", "Enchanting Table", Material.ENCHANTING_TABLE, 2.5);
         add("anvil", "Kowadlo", Material.ANVIL, 4.0);
         add("bed", "Lozko", Material.RED_BED, 6.0);
+        add("research_table", "Stol Badawczy", Material.LECTERN, 3.5);
         load();
     }
     private void add(String id,String name,Material icon,double chance){ blueprints.put(id,new Blueprint(id,name,icon,chance)); }
     public Collection<Blueprint> all(){ return blueprints.values(); }
     public Blueprint get(String id){ return blueprints.get(normalize(id)); }
+    public Blueprint forItem(ItemStack item) {
+        if (item == null || item.getType() == Material.AIR) return null;
+        for (Blueprint b : blueprints.values()) {
+            if (b.icon == item.getType()) return b;
+        }
+        return null;
+    }
+    public boolean hasLearned(Player p, Blueprint b) {
+        return b != null && learned(p.getUniqueId()).contains(b.id);
+    }
     public boolean isUnlocked(Player p, String recipeName) {
         String id = idForRecipe(recipeName);
         return id == null || learned(p.getUniqueId()).contains(id);
