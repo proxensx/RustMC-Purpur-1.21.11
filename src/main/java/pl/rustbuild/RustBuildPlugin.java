@@ -43,6 +43,7 @@ public final class RustBuildPlugin extends JavaPlugin {
     private RockManager rocks;
     private RockPlacementManager rockPlacement;
     private CombatManager combat;
+    private EscapeManager escape;
     private RaidCharges raidCharges;
     private ToolCupboardManager cupboards;
     private WaypointManager waypoints;
@@ -107,6 +108,9 @@ public final class RustBuildPlugin extends JavaPlugin {
         beds = new BedManager(this);
         getServer().getPluginManager().registerEvents(beds, this);
 
+        escape = new EscapeManager(this);
+        getServer().getPluginManager().registerEvents(escape, this);
+
         crafting = new CraftingManager(this);
         crafting.registerWorkbenchRecipe();
         getServer().getPluginManager().registerEvents(new CraftingListener(this), this);
@@ -162,6 +166,9 @@ public final class RustBuildPlugin extends JavaPlugin {
         PrivateMessageCommand privateMessages = new PrivateMessageCommand();
         runtimeCommands.register("msg", Collections.<String>emptyList(), null, "Prywatna wiadomosc do gracza", privateMessages, privateMessages, true);
         runtimeCommands.register("r", Collections.<String>emptyList(), null, "Szybka odpowiedz na ostatnie /msg", privateMessages, privateMessages, true);
+        runtimeCommands.register("escape", Collections.<String>emptyList(), null, "30 sekund do ucieczki", escape, null, true);
+        KillCommand killCommand = new KillCommand(this);
+        runtimeCommands.register("kill", Collections.<String>emptyList(), null, "Samobojstwo za -10 rankingu", killCommand, null, true);
         runtimeCommands.register("plan", Arrays.asList("rb"), "rustbuild.admin", "Narzędzia budowania/admin", this, null, true);
         runtimeCommands.register("drop", Collections.<String>emptyList(), null, "Ustawienia dropu", drops, null, true);
         runtimeCommands.register("pomoc", Collections.<String>emptyList(), null, "Pomoc RustMC", drops, null, true);
@@ -205,6 +212,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         if (rocks != null) rocks.save();
         if (rockPlacement != null) rockPlacement.close();
         if (combat != null) combat.close();
+        if (escape != null) escape.close();
         if (raidCharges != null) raidCharges.close();
         if (crafting != null) crafting.close();
         if (drops != null) drops.save();
@@ -282,6 +290,14 @@ public final class RustBuildPlugin extends JavaPlugin {
 
     public CombatManager combat() {
         return combat;
+    }
+
+    public EscapeManager escape() {
+        return escape;
+    }
+
+    public BedManager beds() {
+        return beds;
     }
 
     public SafeZoneTraderManager safeZoneTrader() {
