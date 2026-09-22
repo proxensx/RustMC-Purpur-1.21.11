@@ -302,6 +302,32 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         showBrokenPickaxeWarning(player);
     }
 
+    public void setMagicPickaxeDurabilityAdmin(Player player, ItemStack item, int remaining) {
+        if (player == null || !isMagicPickaxe(item)) return;
+
+        int max = item.getType().getMaxDurability();
+        int clamped = Math.max(0, Math.min(max, remaining));
+
+        if (clamped <= 0) {
+            breakMagicPickaxe(player, item);
+            return;
+        }
+
+        ItemMeta meta = item.getItemMeta();
+        meta.getPersistentDataContainer().set(magicPickaxeKey, PersistentDataType.BYTE, (byte) 1);
+        meta.getPersistentDataContainer().remove(brokenPickaxeKey);
+
+        if (meta instanceof Damageable damageable) {
+            damageable.setDamage(Math.max(0, max - clamped));
+        }
+
+        // Usuwamy tylko lore stanu "ZNISZCZONY"; Magiczny Kilof bazowo nie ma lore.
+        meta.lore(null);
+        item.setItemMeta(meta);
+        player.getInventory().setItemInMainHand(item);
+        player.updateInventory();
+    }
+
     public void showBrokenPickaxeWarning(Player player) {
         if (player == null) return;
         player.sendTitle(
@@ -377,11 +403,18 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
             return true;
         }
 
-        if (!isBrokenMagicPickaxe(item)) {
-            player.sendMessage(ChatColor.YELLOW + "Ten MAGICZNY KILOF nie jest zniszczony.");
+        ItemMeta currentMeta = item.getItemMeta();
+        int currentDamage = currentMeta instanceof Damageable damageable
+                ? Math.max(0, damageable.getDamage())
+                : 0;
+
+        if (!isBrokenMagicPickaxe(item) && currentDamage <= 0) {
+            player.sendMessage(ChatColor.YELLOW + "Ten MAGICZNY KILOF ma juz pelna wytrzymalosc.");
             return true;
         }
 
+        // Cena jest stala niezaleznie od tego, czy brakuje 1 durability,
+        // czy kilof jest kompletnie zniszczony.
         int emeraldCost = 32;
         int levelCost = 30;
 
