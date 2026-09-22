@@ -181,11 +181,26 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
     }
 
     public boolean hasTerritory(Location location) {
-        double radius = Math.max(1, plugin.getConfig().getInt("tool-cupboard.radius",30));
+        return hasTerritory(location, 0.0D);
+    }
+
+    /**
+     * Czy punkt lezy na terenie aktywnej Szafy lub maksymalnie extraBuffer
+     * blokow poza jej granica. Uzywane m.in. przez losowy respawn, zeby
+     * gracz nie pojawial sie ani w bazie, ani praktycznie pod jej sciana.
+     */
+    public boolean hasTerritory(Location location, double extraBuffer) {
+        if (location == null || location.getWorld() == null) return false;
+
+        double radius = Math.max(1, plugin.getConfig().getInt("tool-cupboard.radius", 30));
+        double protectedRadius = radius + Math.max(0.0D, extraBuffer);
+        double protectedRadiusSq = protectedRadius * protectedRadius;
+
         for (String k : cupboards.keySet()) {
             if (!validCupboard(k)) continue;
-            Location tc=parse(k);
-            if (tc.getWorld().equals(location.getWorld()) && tc.distanceSquared(location)<=radius*radius) return true;
+            Location tc = parse(k);
+            if (tc == null || !tc.getWorld().equals(location.getWorld())) continue;
+            if (tc.distanceSquared(location) <= protectedRadiusSq) return true;
         }
         return false;
     }
