@@ -37,7 +37,8 @@ import java.util.*;
  *
  * SKALKI:
  * - automatycznie wykrywane przy kopaniu STONE
- * - 10000 wspolnego HP
+ * - mala skalka: 20000 wspolnego HP
+ * - duza skalka: 50000 wspolnego HP
  * - kazdy normalnie wykopany blok = -1 HP
  * - mozna reka albo dowolnym kilofem
  * - blok nie znika po pojedynczym wykopaniu
@@ -463,10 +464,23 @@ public final class RockManager implements Listener {
         Node node = new Node();
 
         node.type = NodeType.ROCK;
-        node.max = Math.max(
+
+        int smallHp = Math.max(
                 1,
-                plugin.getConfig().getInt("rocks.hp", 10000)
+                plugin.getConfig().getInt("rocks.small-hp", 20000)
         );
+        int largeHp = Math.max(
+                smallHp,
+                plugin.getConfig().getInt("rocks.large-hp", 50000)
+        );
+        int largeMinBlocks = Math.max(
+                16,
+                plugin.getConfig().getInt("rocks.large-min-blocks", 90)
+        );
+
+        // Naturalne skalki z RustWorldGen maja bardzo rozne ksztalty.
+        // Rozmiar noda klasyfikujemy po liczbie polaczonych blokow STONE.
+        node.max = found.size() >= largeMinBlocks ? largeHp : smallHp;
         node.hp = node.max;
 
         for (Block b : found) {
@@ -725,6 +739,52 @@ public final class RockManager implements Listener {
 
         Node found = node(block, true);
         return found != null && found.type == NodeType.ROCK;
+    }
+
+    /**
+     * Rejestruje regularna skalke postawiona przez gracza przez RockPlacementManager.
+     * Bloki sa ustawiane recznie jako STONE, wiec nie trafiaja do listy "placed"
+     * i od razu dostaja wlasny resource-node z poprawnym HP.
+     */
+    public boolean registerPlacedRock(Collection<Location> locations, boolean large) {
+        if (locations == null || locations.isEmpty()) return false;
+
+        int smallHp = Math.max(
+                1,
+                plugin.getConfig().getInt("rocks.small-hp", 20000)
+        );
+        int largeHp = Math.max(
+                smallHp,
+                plugin.getConfig().getInt("rocks.large-hp", 50000)
+        );
+
+        Node node = new Node();
+        node.type = NodeType.ROCK;
+        node.max = large ? largeHp : smallHp;
+        node.hp = node.max;
+
+        for (Location location : locations) {
+            if (location == null || location.getWorld() == null) continue;
+
+            Block block = location.getBlock();
+            block.setType(Material.STONE, false);
+
+            Location stored = block.getLocation();
+            node.blocks.add(stored);
+            at.put(key(stored), node);
+
+            // Gdy w tym miejscu kiedys stal zwykly player-placed STONE,
+            // legalna crafted skalka ma pierwszenstwo.
+            placed.remove(key(stored));
+            rejected.remove(key(stored));
+        }
+
+        if (node.blocks.isEmpty()) return false;
+
+        nodes.add(node);
+        dirty = true;
+        save();
+        return true;
     }
 
     /** Admin test helper: ustawia HP skalki/drzewa, na ktore gracz patrzy. */
@@ -1108,7 +1168,13 @@ public final class RockManager implements Listener {
         String name;
 
         if (node.type == NodeType.ROCK) {
-            name = ChatColor.GOLD + "SKALKA";
+            int largeHp = Math.max(
+                    plugin.getConfig().getInt("rocks.small-hp", 20000),
+                    plugin.getConfig().getInt("rocks.large-hp", 50000)
+            );
+            name = node.max >= largeHp
+                    ? ChatColor.GOLD + "DUZA SKALKA"
+                    : ChatColor.GOLD + "MALA SKALKA";
         } else {
             name = ChatColor.GREEN + "DRZEWO";
         }
@@ -1434,7 +1500,7 @@ public final class RockManager implements Listener {
                 int defaultMax =
                         node.type == NodeType.TREE
                                 ? 1000
-                                : 10000;
+                                : Math.max(1, plugin.getConfig().getInt("rocks.small-hp", 20000));
 
                 node.max = Math.max(
                         1,
