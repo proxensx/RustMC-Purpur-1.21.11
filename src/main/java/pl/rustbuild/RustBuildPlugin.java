@@ -55,6 +55,7 @@ public final class RustBuildPlugin extends JavaPlugin {
     private RankingManager ranking;
     private SleeperManager sleepers;
     private KitManager kits;
+    private SafeZoneTraderManager safeZoneTrader;
     private CommandTabBlocker commandTabBlocker;
     private RuntimeCommandManager runtimeCommands;
     private final Map<UUID, PlayerState> states = new HashMap<UUID, PlayerState>();
@@ -114,10 +115,14 @@ public final class RustBuildPlugin extends JavaPlugin {
         kits = new KitManager(this);
         getServer().getPluginManager().registerEvents(kits, this);
 
-        NoMobSpawnListener noMobs = new NoMobSpawnListener();
+        safeZoneTrader = new SafeZoneTraderManager(this);
+        getServer().getPluginManager().registerEvents(safeZoneTrader, this);
+
+        NoMobSpawnListener noMobs = new NoMobSpawnListener(this);
         getServer().getPluginManager().registerEvents(noMobs, this);
         Bukkit.getScheduler().runTask(this, noMobs::purgeExisting);
         getServer().getPluginManager().registerEvents(new VanillaCleanupListener(), this);
+        safeZoneTrader.start();
 
         AdminCommands adminCommands = new AdminCommands(this);
 
@@ -193,6 +198,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         if (ranking != null) ranking.save();
         if (sleepers != null) sleepers.close();
         if (kits != null) kits.save();
+        if (safeZoneTrader != null) safeZoneTrader.close();
         if (runtimeCommands != null) runtimeCommands.close();
         if (commandTabBlocker != null) commandTabBlocker.removeOnlinePlayers();
         if (waypoints != null) waypoints.close();
@@ -252,6 +258,10 @@ public final class RustBuildPlugin extends JavaPlugin {
 
     public RockManager rocks() {
         return rocks;
+    }
+
+    public SafeZoneTraderManager safeZoneTrader() {
+        return safeZoneTrader;
     }
 
     public RankingManager ranking() {
