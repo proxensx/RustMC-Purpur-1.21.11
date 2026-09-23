@@ -44,6 +44,7 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
     private final Map<UUID, Stat> stats = new HashMap<UUID, Stat>();
     private final Map<UUID, Map<UUID, Long>> attackers = new HashMap<UUID, Map<UUID, Long>>();
     private final Set<UUID> forcedSelfKills = new HashSet<UUID>();
+    private final Map<UUID, Scoreboard> personalBoards = new HashMap<UUID, Scoreboard>();
 
     public RankingManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
@@ -96,10 +97,23 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
         return s;
     }
 
-    @EventHandler public void onJoin(PlayerJoinEvent e) { stat(e.getPlayer()); Bukkit.getScheduler().runTaskLater(plugin, new Runnable(){ public void run(){ refreshTab(); }}, 5L); }
+    @EventHandler public void onJoin(PlayerJoinEvent e) {
+        stat(e.getPlayer());
+        Bukkit.getScheduler().runTaskLater(
+                plugin,
+                new Runnable() {
+                    public void run() {
+                        ensurePersonalBoard(e.getPlayer());
+                        refreshTab();
+                    }
+                },
+                5L
+        );
+    }
     @EventHandler public void onQuit(PlayerQuitEvent e) {
         attackers.remove(e.getPlayer().getUniqueId());
         forcedSelfKills.remove(e.getPlayer().getUniqueId());
+        personalBoards.remove(e.getPlayer().getUniqueId());
         save();
     }
 
@@ -347,6 +361,15 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
      * i musi dostac ten sam objective, zeby ranking nie znikal podczas craftu.
      */
     public void applyBelowName(Scoreboard board) {
+        applyBelowName(board, null);
+    }
+
+    /**
+     * Viewer-aware BELOW_NAME. Na scoreboardzie konkretnego gracza nie
+     * ustawiamy score dla JEGO WLASNEGO nicku, wiec w F5 nie widzi nad soba
+     * "980 Ranking", ale wszyscy inni gracze nadal go widza.
+     */
+    public void applyBelowName(Scoreboard board, Player viewer) {
         if (board == null) return;
 
         Objective objective = board.getObjective("rustrank");
@@ -356,24 +379,53 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
 
         objective.setDisplayName(ChatColor.GRAY + "Ranking");
         objective.setDisplaySlot(DisplaySlot.BELOW_NAME);
-        // 1.21 Paper/Purpur pozwala stylowac sama liczbe score.
-        // Nick -> biala liczba -> szare "Ranking", jak w referencji.
         objective.numberFormat(NumberFormat.styled(Style.style(NamedTextColor.WHITE)));
 
         for (Player target : Bukkit.getOnlinePlayers()) {
+            if (viewer != null
+                    && target.getUniqueId().equals(viewer.getUniqueId())) {
+                board.resetScores(target.getName());
+                continue;
+            }
+
             Stat targetStat = stat(target);
             objective.getScore(target.getName()).setScore(targetStat.rating);
         }
     }
 
-    private void refreshBelowName() {
-        Set<Scoreboard> updated =
-                Collections.newSetFromMap(new IdentityHashMap<Scoreboard, Boolean>());
+    private Scoreboard ensurePersonalBoard(Player viewer) {
+        if (viewer == null) return null;
 
+        Scoreboard current = viewer.getScoreboard();
+
+        // Crafting ma swoj tymczasowy sidebar-scoreboard. Nie nadpisujemy go.
+        if (current != null && current.getObjective("rustcraft") != null) {
+            applyBelowName(current, viewer);
+            return current;
+        }
+
+        Scoreboard board = personalBoards.get(viewer.getUniqueId());
+        if (board == null) {
+            board = Bukkit.getScoreboardManager().getNewScoreboard();
+            personalBoards.put(viewer.getUniqueId(), board);
+        }
+
+        if (viewer.getScoreboard() != board) {
+            viewer.setScoreboard(board);
+        }
+
+        applyBelowName(board, viewer);
+        return board;
+    }
+
+    private void refreshBelowName() {
         for (Player viewer : Bukkit.getOnlinePlayers()) {
-            Scoreboard board = viewer.getScoreboard();
-            if (board != null && updated.add(board)) {
-                applyBelowName(board);
+            Scoreboard current = viewer.getScoreboard();
+
+            if (current != null && current.getObjective("rustcraft") != null) {
+                applyBelowName(current, viewer);
+            } else {
+                ensurePersonalBoard(viewer);
             }
         }
     }
