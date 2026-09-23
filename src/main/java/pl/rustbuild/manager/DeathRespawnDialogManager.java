@@ -6,11 +6,13 @@ import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
 import io.papermc.paper.registry.data.dialog.action.DialogAction;
+import io.papermc.paper.registry.data.dialog.body.DialogBody;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 
 import pl.rustbuild.RustBuildPlugin;
 
@@ -29,6 +31,8 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.world.WorldLoadEvent;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -81,18 +85,26 @@ public final class DeathRespawnDialogManager implements Listener {
     }
 
     /**
-     * Techniczna lokacja, w ktorej gracz czeka na wybor. Uzywamy spawnu
-     * glownego swiata - finalny teleport nastapi dopiero po kliknieciu.
+     * Techniczna "poczekalnia smierci". Nie respimy juz na Safe Zone, bo przez
+     * 1-2 ticki bylo widac Outpost pod przyciemnionym dialogiem.
+     *
+     * Trzymamy gracza wysoko, daleko poza grywalna mapa. Nie ma tam Safe Zone,
+     * TC ani naszego per-player bordera. Chwile pozniej dochodzi Blindness,
+     * wiec pod dialogiem zostaje praktycznie martwe/ciemne tlo.
      */
     public Location holdingLocation(Player player) {
         World world = plugin.spawns() == null ? null : plugin.spawns().spawnWorld();
         if (world == null && player != null) world = player.getWorld();
         if (world == null) return null;
 
-        Location spawn = world.getSpawnLocation().clone().add(0.5D, 1.0D, 0.5D);
-        spawn.setYaw(0.0F);
-        spawn.setPitch(0.0F);
-        return spawn;
+        int safeX = plugin.getConfig().getInt("safe-zone.center-x", 0);
+        int safeZ = plugin.getConfig().getInt("safe-zone.center-z", 0);
+
+        double x = safeX + 100000.5D;
+        double z = safeZ + 100000.5D;
+        double y = world.getMaxHeight() + 96.0D;
+
+        return new Location(world, x, y, z, 180.0F, 0.0F);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -105,6 +117,14 @@ public final class DeathRespawnDialogManager implements Listener {
             if (!player.isOnline() || !isAwaitingChoice(player)) return;
 
             player.setInvulnerable(true);
+            player.addPotionEffect(new PotionEffect(
+                    PotionEffectType.BLINDNESS,
+                    20 * 60 * 10,
+                    0,
+                    false,
+                    false,
+                    false
+            ));
             showDialog(player);
         }, 2L);
     }
@@ -141,6 +161,21 @@ public final class DeathRespawnDialogManager implements Listener {
                                 Component.text("ZGINALES", NamedTextColor.RED))
                         .externalTitle(Component.text("Wybierz odrodzenie", NamedTextColor.GOLD))
                         .canCloseWithEscape(false)
+                        .body(java.util.List.of(
+                                DialogBody.plainMessage(
+                                        Component.text(
+                                                        "WYBIERZ, GDZIE CHCESZ SIE ODRODZIC",
+                                                        NamedTextColor.WHITE)
+                                                .decorate(TextDecoration.BOLD),
+                                        360
+                                ),
+                                DialogBody.plainMessage(
+                                        Component.text(
+                                                "Lozko = Twoja baza  •  Losowo = bezpieczny punkt na mapie",
+                                                NamedTextColor.GRAY),
+                                        360
+                                )
+                        ))
                         .build())
                 .type(DialogType.confirmation(bedButton, randomButton))
         );
@@ -201,6 +236,7 @@ public final class DeathRespawnDialogManager implements Listener {
     private void complete(Player player, Location destination, boolean bed) {
         awaitingChoice.remove(player.getUniqueId());
         player.closeDialog();
+        player.removePotionEffect(PotionEffectType.BLINDNESS);
         player.teleport(destination);
         player.setInvulnerable(false);
 
@@ -245,6 +281,7 @@ public final class DeathRespawnDialogManager implements Listener {
     public void quit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
         if (awaitingChoice.remove(uuid)) {
+            event.getPlayer().removePotionEffect(PotionEffectType.BLINDNESS);
             event.getPlayer().setInvulnerable(false);
         }
     }
@@ -254,6 +291,7 @@ public final class DeathRespawnDialogManager implements Listener {
             Player player = Bukkit.getPlayer(uuid);
             if (player != null) {
                 player.closeDialog();
+                player.removePotionEffect(PotionEffectType.BLINDNESS);
                 player.setInvulnerable(false);
             }
         }
