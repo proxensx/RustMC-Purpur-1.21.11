@@ -1308,7 +1308,7 @@ public final class Placer {
          * To naprawia czerwony preview przy zabudowanej krawedzi bazy.
          */
         if (pl.type == PieceType.FOUNDATION_STAIRS
-                && o.type == PieceType.FOUNDATION
+                && o.type.isGround()
                 && pl.y == o.y) {
             int dx = Math.abs(pl.x - o.x);
             int dz = Math.abs(pl.z - o.z);
@@ -1656,7 +1656,9 @@ public final class Placer {
                         o)) {
 
                     pl.fail(
-                            "Koliduje z inna konstrukcja."
+                            "Koliduje z inna konstrukcja: "
+                                    + o.type.label
+                                    + "."
                     );
 
                     return;
