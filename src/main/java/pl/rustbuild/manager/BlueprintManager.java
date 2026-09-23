@@ -19,7 +19,13 @@ import java.io.File;
 import java.util.*;
 
 public final class BlueprintManager implements Listener, CommandExecutor, TabCompleter {
-    public static final String TITLE = ChatColor.GOLD + "Schematy " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Postep";
+    public static final String TITLE = ChatColor.GOLD + "Schematy "
+            + ChatColor.DARK_GRAY + "» "
+            + ChatColor.YELLOW + "Postep";
+    private static final int GUI_SIZE = 54;
+    private static final int ITEMS_PER_PAGE = 45; // 5 pelnych rzedow
+    private static final int PREV_SLOT = 45;
+    private static final int NEXT_SLOT = 53;
     private final RustBuildPlugin plugin;
     private final File file;
     private final NamespacedKey blueprintKey;
@@ -117,93 +123,124 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
         if(meta.getLore()!=null)for(String l:meta.getLore()){String s=ChatColor.stripColor(l);if(s.startsWith("SCHEMAT:"))return get(s.substring(8));}
         return null;
     }
-    public void open(Player p){
-        /*
-         * Pelne 6-rzedowe GUI. Stary layout probowal zostawic ramke 7-wide,
-         * ale po dodaniu nowych schematow ostatnie itemy wjezdzaly w dolny rzad
-         * i menu wygladalo jakby bylo uciete. Teraz mamy 36 normalnych slotow
-         * na schematy + osobny naglowek i dolny pasek statusu.
-         */
-        Inventory inv = Bukkit.createInventory(null, 54, TITLE);
-        ItemStack glass = named(Material.BLACK_STAINED_GLASS_PANE, (byte) 15, " ");
+    public void open(Player p) {
+        open(p, 0);
+    }
 
-        for (int i = 0; i < 54; i++) {
-            inv.setItem(i, glass);
-        }
-
+    private void open(Player p, int requestedPage) {
         Set<String> own = learned(p.getUniqueId());
+
         int unlocked = 0;
-        for (Blueprint b : blueprints.values()) {
-            if (own.contains(b.id)) unlocked++;
+        for (Blueprint blueprint : blueprints.values()) {
+            if (own.contains(blueprint.id)) unlocked++;
         }
+
         int total = blueprints.size();
-        int locked = Math.max(0, total - unlocked);
+        int pages = Math.max(1, (int) Math.ceil(total / (double) ITEMS_PER_PAGE));
+        int page = Math.max(0, Math.min(pages - 1, requestedPage));
 
-        inv.setItem(
-                4,
-                named(
-                        Material.KNOWLEDGE_BOOK,
-                        (byte) 0,
-                        ChatColor.GOLD + "Postep schematow",
-                        ChatColor.GRAY + "Odblokowane: " + ChatColor.GREEN + unlocked,
-                        ChatColor.GRAY + "Wszystkie: " + ChatColor.WHITE + total
-                )
-        );
+        String title = TITLE
+                + ChatColor.DARK_GRAY + " ("
+                + ChatColor.GREEN + unlocked
+                + ChatColor.GRAY + "/"
+                + ChatColor.WHITE + total
+                + ChatColor.DARK_GRAY + ")";
 
-        int slot = 9;
-        for (Blueprint b : blueprints.values()) {
-            if (slot > 44) break;
+        BlueprintMenuHolder holder = new BlueprintMenuHolder(page, title);
+        Inventory inv = holder.getInventory();
 
-            boolean ok = own.contains(b.id);
+        List<Blueprint> all = new ArrayList<Blueprint>(blueprints.values());
+        int from = page * ITEMS_PER_PAGE;
+        int to = Math.min(all.size(), from + ITEMS_PER_PAGE);
+
+        /*
+         * 5 rzedow na schematy. Kazdy niepelny rzad jest centrowany osobno.
+         * Przy 30 schematach dostajemy 9 + 9 + 9 + 3 i ostatnie trzy siedza
+         * idealnie na srodku zamiast wisiec od lewej krawedzi.
+         */
+        int index = from;
+        for (int row = 0; row < 5 && index < to; row++) {
+            int remaining = to - index;
+            int count = Math.min(9, remaining);
+            int rowStart = row * 9 + (9 - count) / 2;
+
+            for (int col = 0; col < count; col++) {
+                Blueprint blueprint = all.get(index++);
+                boolean ok = own.contains(blueprint.id);
+
+                inv.setItem(
+                        rowStart + col,
+                        named(
+                                blueprint.icon,
+                                (byte) 0,
+                                (ok ? ChatColor.GREEN : ChatColor.RED) + blueprint.name,
+                                ok
+                                        ? ChatColor.GREEN + "ODBLOKOWANY"
+                                        : ChatColor.RED + "ZABLOKOWANY",
+                                ChatColor.GRAY + "Szansa z barylki: "
+                                        + ChatColor.WHITE + format(blueprint.chance) + "%"
+                        )
+                );
+            }
+        }
+
+        // Dolny rzad jest pusty poza nawigacja. Strzalki pojawiaja sie tylko
+        // wtedy, gdy faktycznie istnieje poprzednia/nastepna strona.
+        if (page > 0) {
             inv.setItem(
-                    slot++,
+                    PREV_SLOT,
                     named(
-                            b.icon,
+                            Material.ARROW,
                             (byte) 0,
-                            (ok ? ChatColor.GREEN : ChatColor.RED) + b.name,
-                            ok
-                                    ? ChatColor.GREEN + "ODBLOKOWANY"
-                                    : ChatColor.RED + "ZABLOKOWANY",
-                            ChatColor.GRAY + "Szansa z barylki: "
-                                    + ChatColor.WHITE + format(b.chance) + "%"
+                            ChatColor.YELLOW + "← Poprzednia strona",
+                            ChatColor.GRAY + "Strona " + page + "/" + pages
                     )
             );
         }
 
-        // Dolny rzad zostaje widoczny jako status, dzieki czemu klient
-        // jednoznacznie pokazuje pelne 6 rzedow zamiast wizualnej "ucinki".
-        inv.setItem(
-                45,
-                named(
-                        Material.LIME_DYE,
-                        (byte) 0,
-                        ChatColor.GREEN + "Odblokowane",
-                        ChatColor.WHITE + String.valueOf(unlocked)
-                )
-        );
-        inv.setItem(
-                49,
-                named(
-                        Material.BOOK,
-                        (byte) 0,
-                        ChatColor.YELLOW + "Schematy",
-                        ChatColor.GRAY + "Postep: "
-                                + ChatColor.WHITE + unlocked + "/" + total
-                )
-        );
-        inv.setItem(
-                53,
-                named(
-                        Material.RED_DYE,
-                        (byte) 0,
-                        ChatColor.RED + "Brakujace",
-                        ChatColor.WHITE + String.valueOf(locked)
-                )
-        );
+        if (page + 1 < pages) {
+            inv.setItem(
+                    NEXT_SLOT,
+                    named(
+                            Material.ARROW,
+                            (byte) 0,
+                            ChatColor.YELLOW + "Nastepna strona →",
+                            ChatColor.GRAY + "Strona " + (page + 2) + "/" + pages
+                    )
+            );
+        }
 
         p.openInventory(inv);
     }
-    @EventHandler public void menu(InventoryClickEvent e){ if(TITLE.equals(e.getView().getTitle()))e.setCancelled(true); }
+
+    @EventHandler
+    public void menu(InventoryClickEvent e) {
+        Inventory top = e.getView().getTopInventory();
+        if (!(top.getHolder() instanceof BlueprintMenuHolder holder)) return;
+
+        e.setCancelled(true);
+        if (!(e.getWhoClicked() instanceof Player player)) return;
+
+        int raw = e.getRawSlot();
+        if (raw < 0 || raw >= top.getSize()) return;
+
+        if (raw == PREV_SLOT && holder.page > 0) {
+            player.playSound(player.getLocation(), org.bukkit.Sound.UI_BUTTON_CLICK, 0.7F, 0.9F);
+            open(player, holder.page - 1);
+            return;
+        }
+
+        int pages = Math.max(
+                1,
+                (int) Math.ceil(blueprints.size() / (double) ITEMS_PER_PAGE)
+        );
+
+        if (raw == NEXT_SLOT && holder.page + 1 < pages) {
+            player.playSound(player.getLocation(), org.bukkit.Sound.UI_BUTTON_CLICK, 0.7F, 1.2F);
+            open(player, holder.page + 1);
+        }
+    }
+
     @Override public boolean onCommand(CommandSender s,Command c,String l,String[] a){
         if(!(s instanceof Player)){s.sendMessage("Tylko gracz.");return true;} Player p=(Player)s;
         if(c.getName().equalsIgnoreCase("schematy")){open(p);return true;}
@@ -282,5 +319,20 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
     private ItemStack named(Material mat,byte data,String name,String...lore){ItemStack it=new ItemStack(mat);ItemMeta m=it.getItemMeta();m.displayName(Text.legacy(name));if(lore.length>0)m.lore(Arrays.stream(lore).map(Text::legacy).toList());it.setItemMeta(m);return it;}
     private void load(){if(!file.exists())return;YamlConfiguration y=YamlConfiguration.loadConfiguration(file);for(String u:y.getKeys(false)){try{UUID id=UUID.fromString(u);learned.put(id,new HashSet<String>(y.getStringList(u)));}catch(Exception ignored){}}}
     public void save(){try{YamlConfiguration y=new YamlConfiguration();for(Map.Entry<UUID,Set<String>>e:learned.entrySet())y.set(e.getKey().toString(),new ArrayList<String>(e.getValue()));y.save(file);}catch(Exception ex){plugin.getLogger().warning("Nie mozna zapisac blueprints.yml: "+ex.getMessage());}}
+    private static final class BlueprintMenuHolder implements InventoryHolder {
+        final int page;
+        private final Inventory inventory;
+
+        BlueprintMenuHolder(int page, String title) {
+            this.page = page;
+            this.inventory = Bukkit.createInventory(this, GUI_SIZE, title);
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
+    }
+
     public static final class Blueprint { public final String id,name; public final Material icon; public final double chance; Blueprint(String i,String n,Material m,double c){id=i;name=n;icon=m;chance=c;} }
 }
