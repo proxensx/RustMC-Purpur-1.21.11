@@ -154,33 +154,51 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
         int to = Math.min(all.size(), from + ITEMS_PER_PAGE);
 
         /*
-         * 5 rzedow na schematy. Kazdy niepelny rzad jest centrowany osobno.
-         * Przy 30 schematach dostajemy 9 + 9 + 9 + 3 i ostatnie trzy siedza
-         * idealnie na srodku zamiast wisiec od lewej krawedzi.
+         * Pierwsza strona ma dwa pionowe "manekiny" zbroi:
+         * IRON i DIAMOND: helm -> chest -> legs -> boots dokladnie nad soba.
+         * Reszta schematow wypelnia wolne miejsca, a ostatnia porcja w rzedzie
+         * jest centrowana. Kolejne strony sa juz czystym, centrowanym gridem.
          */
-        int index = from;
-        for (int row = 0; row < 5 && index < to; row++) {
-            int remaining = to - index;
-            int count = Math.min(9, remaining);
-            int rowStart = row * 9 + (9 - count) / 2;
+        List<Blueprint> pageItems =
+                new ArrayList<Blueprint>(all.subList(from, to));
+        Set<Integer> usedSlots = new HashSet<Integer>();
+        List<Blueprint> remainingItems = new ArrayList<Blueprint>();
 
-            for (int col = 0; col < count; col++) {
-                Blueprint blueprint = all.get(index++);
-                boolean ok = own.contains(blueprint.id);
+        for (Blueprint blueprint : pageItems) {
+            int preferred = page == 0
+                    ? preferredArmorSlot(blueprint.id)
+                    : -1;
 
-                inv.setItem(
-                        rowStart + col,
-                        named(
-                                blueprint.icon,
-                                (byte) 0,
-                                (ok ? ChatColor.GREEN : ChatColor.RED) + blueprint.name,
-                                ok
-                                        ? ChatColor.GREEN + "ODBLOKOWANY"
-                                        : ChatColor.RED + "ZABLOKOWANY",
-                                ChatColor.GRAY + "Szansa z barylki: "
-                                        + ChatColor.WHITE + format(blueprint.chance) + "%"
-                        )
-                );
+            if (preferred >= 0) {
+                putBlueprintIcon(inv, preferred, blueprint, own);
+                usedSlots.add(preferred);
+            } else {
+                remainingItems.add(blueprint);
+            }
+        }
+
+        int itemIndex = 0;
+        for (int row = 0; row < 5 && itemIndex < remainingItems.size(); row++) {
+            List<Integer> free = new ArrayList<Integer>();
+
+            for (int col = 0; col < 9; col++) {
+                int slot = row * 9 + col;
+                if (!usedSlots.contains(slot)) free.add(slot);
+            }
+
+            int remaining = remainingItems.size() - itemIndex;
+            int count = Math.min(free.size(), remaining);
+
+            // Jezeli to ostatnia niepelna porcja, bierzemy srodkowe wolne sloty.
+            int start = remaining <= free.size()
+                    ? Math.max(0, (free.size() - count) / 2)
+                    : 0;
+
+            for (int i = 0; i < count; i++) {
+                Blueprint blueprint = remainingItems.get(itemIndex++);
+                int slot = free.get(start + i);
+                putBlueprintIcon(inv, slot, blueprint, own);
+                usedSlots.add(slot);
             }
         }
 
@@ -211,6 +229,42 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
         }
 
         p.openInventory(inv);
+    }
+
+    private int preferredArmorSlot(String id) {
+        if ("iron_helmet".equals(id)) return 5;
+        if ("iron_chestplate".equals(id)) return 14;
+        if ("iron_leggings".equals(id)) return 23;
+        if ("iron_boots".equals(id)) return 32;
+
+        if ("diamond_helmet".equals(id)) return 7;
+        if ("diamond_chestplate".equals(id)) return 16;
+        if ("diamond_leggings".equals(id)) return 25;
+        if ("diamond_boots".equals(id)) return 34;
+
+        return -1;
+    }
+
+    private void putBlueprintIcon(
+            Inventory inv,
+            int slot,
+            Blueprint blueprint,
+            Set<String> own) {
+
+        boolean ok = own.contains(blueprint.id);
+        inv.setItem(
+                slot,
+                named(
+                        blueprint.icon,
+                        (byte) 0,
+                        (ok ? ChatColor.GREEN : ChatColor.RED) + blueprint.name,
+                        ok
+                                ? ChatColor.GREEN + "ODBLOKOWANY"
+                                : ChatColor.RED + "ZABLOKOWANY",
+                        ChatColor.GRAY + "Szansa z barylki: "
+                                + ChatColor.WHITE + format(blueprint.chance) + "%"
+                )
+        );
     }
 
     @EventHandler
