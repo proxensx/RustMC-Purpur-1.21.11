@@ -45,6 +45,7 @@ public final class RustBuildPlugin extends JavaPlugin {
     private NewPlayerProtectionManager newPlayerProtection;
     private WaypointManager waypoints;
     private GasStationManager gasStation;
+    private GasStationGuardManager gasStationGuards;
     private SafeZoneManager safeZone;
     private SpawnManager spawns;
     private CraftingManager crafting;
@@ -140,12 +141,16 @@ public final class RustBuildPlugin extends JavaPlugin {
         pickaxeUpgrader = new PickaxeUpgradeManager(this);
         getServer().getPluginManager().registerEvents(pickaxeUpgrader, this);
 
+        gasStationGuards = new GasStationGuardManager(this);
+        getServer().getPluginManager().registerEvents(gasStationGuards, this);
+
         NoMobSpawnListener noMobs = new NoMobSpawnListener(this);
         getServer().getPluginManager().registerEvents(noMobs, this);
         Bukkit.getScheduler().runTask(this, noMobs::purgeExisting);
         getServer().getPluginManager().registerEvents(new VanillaCleanupListener(), this);
         safeZoneTrader.start();
         pickaxeUpgrader.start();
+        gasStationGuards.start();
 
         AdminCommands adminCommands = new AdminCommands(this);
 
@@ -245,7 +250,8 @@ public final class RustBuildPlugin extends JavaPlugin {
         if (runtimeCommands != null) runtimeCommands.close();
         if (commandTabBlocker != null) commandTabBlocker.removeOnlinePlayers();
         if (waypoints != null) waypoints.close();
-        if (gasStation != null) gasStation.save();
+        if (gasStationGuards != null) gasStationGuards.close();
+        if (gasStation != null) gasStation.close();
         if (safeZone != null) safeZone.close();
         for (Player p : Bukkit.getOnlinePlayers()) {
             PlayerState st = states.get(p.getUniqueId());
@@ -284,6 +290,10 @@ public final class RustBuildPlugin extends JavaPlugin {
 
     public GasStationManager gasStation() {
         return gasStation;
+    }
+
+    public GasStationGuardManager gasStationGuards() {
+        return gasStationGuards;
     }
 
     public SafeZoneManager safeZone() {
