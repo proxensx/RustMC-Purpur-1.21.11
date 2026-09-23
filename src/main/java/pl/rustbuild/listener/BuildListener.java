@@ -863,6 +863,11 @@ public final class BuildListener implements Listener {
         if (plugin.safeZoneTrader() != null
                 && plugin.safeZoneTrader().isMagicPickaxe(
                         p.getInventory().getItemInMainHand())) {
+            ActionBar.send(
+                    p,
+                    ChatColor.RED + "✖ "
+                            + ChatColor.YELLOW + "Nie mozesz raidowac tym przedmiotem."
+            );
             return;
         }
 
