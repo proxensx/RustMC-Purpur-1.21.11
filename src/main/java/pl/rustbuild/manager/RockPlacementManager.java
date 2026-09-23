@@ -70,6 +70,7 @@ public final class RockPlacementManager implements Listener {
     private final Map<UUID, String> previewSignatures = new HashMap<UUID, String>();
     private final Map<UUID, Long> previewSeeds = new HashMap<UUID, Long>();
     private final Map<UUID, Boolean> previewKinds = new HashMap<UUID, Boolean>();
+    private final Map<UUID, Long> lastTargetSeenAt = new HashMap<UUID, Long>();
     private final BukkitTask task;
 
     public RockPlacementManager(RustBuildPlugin plugin) {
@@ -144,9 +145,20 @@ public final class RockPlacementManager implements Listener {
             PlacementTarget target = target(player, large);
 
             if (target == null) {
+                // Przy przesuwaniu celownika przez krawedz bloku raytrace potrafi
+                // zgubic target na pojedynczy tick. Nie kasujemy wtedy preview,
+                // bo powodowalo to mocne miganie. Dajemy krotki grace period.
+                Long lastSeen = lastTargetSeenAt.get(player.getUniqueId());
+                long now = System.currentTimeMillis();
+                if (lastSeen != null && now - lastSeen.longValue() <= 300L) {
+                    continue;
+                }
+
                 clearDisplays(player);
                 continue;
             }
+
+            lastTargetSeenAt.put(player.getUniqueId(), System.currentTimeMillis());
 
             String signature = player.getWorld().getUID()
                     + ":" + target.base.getBlockX()
@@ -160,40 +172,10 @@ public final class RockPlacementManager implements Listener {
                 continue;
             }
 
-            clearDisplays(player);
             previewSignatures.put(player.getUniqueId(), signature);
 
             Map<Location, Material> model = modelAt(target.base, large, seed);
-            List<BlockDisplay> list = new ArrayList<BlockDisplay>();
-
-            for (Map.Entry<Location, Material> entry : model.entrySet()) {
-                Location location = entry.getKey();
-                Material material = entry.getValue();
-
-                BlockDisplay display = location.getWorld().spawn(location, BlockDisplay.class, entity -> {
-                    entity.setBlock(material.createBlockData());
-                    entity.setPersistent(false);
-                    entity.setInvulnerable(true);
-                    entity.setVisibleByDefault(false);
-
-                    // Pelny rozmiar 1:1. Sasiednie BlockDisplay stykaja sie
-                    // dokladnie jak prawdziwe bloki, wiec preview wyglada jak
-                    // jedna spojna skala zamiast porozsuwanych kostek.
-                    entity.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
-                    entity.setShadowRadius(0.0F);
-                    entity.setShadowStrength(0.0F);
-
-                    // Material dalej jest prawdziwy 1:1, a obrys tylko informuje
-                    // czy placement jest legalny.
-                    entity.setGlowing(true);
-                    entity.setGlowColorOverride(target.valid ? Color.LIME : Color.RED);
-                });
-
-                player.showEntity(plugin, display);
-                list.add(display);
-            }
-
-            previews.put(player.getUniqueId(), list);
+            updatePreviewDisplays(player, model, target.valid);
 
             DepositStyle style = styleFor(seed);
             ActionBar.send(
@@ -438,6 +420,76 @@ public final class RockPlacementManager implements Listener {
         return out;
     }
 
+    /**
+     * Najwazniejszy fix migania preview:
+     * zamiast REMOVE -> SPAWN przy kazdym przesunieciu celownika zachowujemy
+     * te same BlockDisplay i tylko teleportujemy je do nowych pozycji.
+     * setTeleportDuration daje klientowi plynna interpolacje miedzy punktami.
+     */
+    private void updatePreviewDisplays(
+            Player player,
+            Map<Location, Material> model,
+            boolean valid) {
+
+        UUID uuid = player.getUniqueId();
+        List<BlockDisplay> list = previews.get(uuid);
+
+        boolean reusable = list != null && list.size() == model.size();
+        if (reusable) {
+            for (BlockDisplay display : list) {
+                if (display == null || !display.isValid()) {
+                    reusable = false;
+                    break;
+                }
+            }
+        }
+
+        if (!reusable) {
+            clearDisplays(player);
+            list = new ArrayList<BlockDisplay>(model.size());
+
+            for (Map.Entry<Location, Material> entry : model.entrySet()) {
+                Location location = entry.getKey();
+                Material material = entry.getValue();
+
+                BlockDisplay display = location.getWorld().spawn(location, BlockDisplay.class, entity -> {
+                    entity.setBlock(material.createBlockData());
+                    entity.setPersistent(false);
+                    entity.setInvulnerable(true);
+                    entity.setVisibleByDefault(false);
+                    entity.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
+                    entity.setShadowRadius(0.0F);
+                    entity.setShadowStrength(0.0F);
+                    entity.setGlowing(true);
+                    entity.setGlowColorOverride(valid ? Color.LIME : Color.RED);
+                    entity.setTeleportDuration(3);
+                });
+
+                player.showEntity(plugin, display);
+                list.add(display);
+            }
+
+            previews.put(uuid, list);
+            return;
+        }
+
+        int index = 0;
+        for (Map.Entry<Location, Material> entry : model.entrySet()) {
+            BlockDisplay display = list.get(index++);
+            Location destination = entry.getKey();
+            Material material = entry.getValue();
+
+            if (!display.getBlock().getMaterial().equals(material)) {
+                display.setBlock(material.createBlockData());
+            }
+
+            display.setGlowing(true);
+            display.setGlowColorOverride(valid ? Color.LIME : Color.RED);
+            display.setTeleportDuration(3);
+            display.teleport(destination);
+        }
+    }
+
     private void clearDisplays(Player player) {
         if (player == null) return;
 
@@ -451,6 +503,7 @@ public final class RockPlacementManager implements Listener {
         }
 
         previewSignatures.remove(player.getUniqueId());
+        lastTargetSeenAt.remove(player.getUniqueId());
     }
 
     private void clearPreview(Player player, boolean resetModel) {
@@ -484,6 +537,7 @@ public final class RockPlacementManager implements Listener {
         previewSignatures.clear();
         previewSeeds.clear();
         previewKinds.clear();
+        lastTargetSeenAt.clear();
     }
 
     private static final class PlacementTarget {
