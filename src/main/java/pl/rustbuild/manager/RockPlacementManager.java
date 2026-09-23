@@ -284,6 +284,10 @@ public final class RockPlacementManager implements Listener {
 
         for (int[] offset : shape(large)) {
             Location location = base.clone().add(offset[0], offset[1], offset[2]);
+            // Check ALL model blocks, not only the aimed centre:
+            // a rock cannot hang over the monument build exclusion boundary.
+            if (plugin.gasStation() != null
+                    && plugin.gasStation().isNearMonument(location)) return false;
             Block block = location.getBlock();
             Material type = block.getType();
 
