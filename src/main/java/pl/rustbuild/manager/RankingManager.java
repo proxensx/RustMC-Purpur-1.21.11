@@ -38,12 +38,14 @@ import pl.rustbuild.util.Text;
 public final class RankingManager implements Listener, CommandExecutor, TabCompleter {
     private static final int START_RATING = 1000;
     private static final long ASSIST_WINDOW = 15000L;
+    private static final long GUARD_DEATH_WINDOW = 5000L;
     private final RustBuildPlugin plugin;
     private final File file;
     private final YamlConfiguration data;
     private final Map<UUID, Stat> stats = new HashMap<UUID, Stat>();
     private final Map<UUID, Map<UUID, Long>> attackers = new HashMap<UUID, Map<UUID, Long>>();
     private final Set<UUID> forcedSelfKills = new HashSet<UUID>();
+    private final Map<UUID, Long> guardHits = new HashMap<UUID, Long>();
     private final Map<UUID, Scoreboard> personalBoards = new HashMap<UUID, Scoreboard>();
 
     public RankingManager(RustBuildPlugin plugin) {
@@ -113,6 +115,7 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
     @EventHandler public void onQuit(PlayerQuitEvent e) {
         attackers.remove(e.getPlayer().getUniqueId());
         forcedSelfKills.remove(e.getPlayer().getUniqueId());
+        guardHits.remove(e.getPlayer().getUniqueId());
         personalBoards.remove(e.getPlayer().getUniqueId());
         save();
     }
@@ -123,6 +126,10 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
         Player victim = (Player)e.getEntity();
         Player damager = resolvePlayer(e.getDamager());
         if (damager == null || damager.getUniqueId().equals(victim.getUniqueId())) return;
+
+        // A real player hit takes ownership away from a station guard so a
+        // later fall/environmental death is not incorrectly charged to the NPC.
+        guardHits.remove(victim.getUniqueId());
         Map<UUID, Long> map = attackers.get(victim.getUniqueId());
         if (map == null) { map = new HashMap<UUID, Long>(); attackers.put(victim.getUniqueId(), map); }
         map.put(damager.getUniqueId(), System.currentTimeMillis());
@@ -176,6 +183,26 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
         }
 
         Player killer = victim.getKiller();
+        Long lastGuardHit = guardHits.remove(victim.getUniqueId());
+        if (killer == null && lastGuardHit != null
+                && System.currentTimeMillis() - lastGuardHit <= GUARD_DEATH_WINDOW) {
+            int oldRating = vs.rating;
+            vs.rating = Math.max(0, vs.rating - 16);
+            int lost = oldRating - vs.rating;
+
+            e.setDeathMessage(
+                    ChatColor.DARK_GRAY + "[" + ChatColor.RED + "KILL" + ChatColor.DARK_GRAY + "] "
+                            + ChatColor.WHITE + "Gracz " + victim.getName()
+                            + ChatColor.GRAY + " zginal od ochroniarza "
+                            + ChatColor.RED + "-" + lost + " rankingu"
+            );
+
+            attackers.remove(victim.getUniqueId());
+            save();
+            refreshTab();
+            return;
+        }
+
         if (killer == null || killer.getUniqueId().equals(victim.getUniqueId())) {
             e.setDeathMessage(ChatColor.DARK_GRAY + "[" + ChatColor.RED + "X" + ChatColor.DARK_GRAY + "] " + ChatColor.GRAY + victim.getName() + " zginal.");
             attackers.remove(victim.getUniqueId()); save(); refreshTab(); return;
@@ -200,6 +227,16 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
                 + ChatColor.WHITE + victim.getName() + " " + ChatColor.RED + "-" + delta
                 + assistText);
         attackers.remove(victim.getUniqueId()); save(); refreshTab();
+    }
+
+    /**
+     * Zapamietuje ostatnie trafienie przez ochroniarza Stacji Benzynowej.
+     * Jesli gracz umrze w ciagu kilku sekund bez player-killera, dostaje
+     * osobny komunikat i kare -16 rankingu.
+     */
+    public void markGuardHit(Player player) {
+        if (player == null) return;
+        guardHits.put(player.getUniqueId(), System.currentTimeMillis());
     }
 
     /**
