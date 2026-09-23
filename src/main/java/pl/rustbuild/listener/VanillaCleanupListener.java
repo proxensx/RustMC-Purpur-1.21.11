@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.GameRule;
 import org.bukkit.World;
 import org.bukkit.event.EventHandler;
+import org.bukkit.GameRules;
 import org.bukkit.event.Listener;
 import org.bukkit.event.world.WorldLoadEvent;
 
@@ -19,6 +20,6 @@ public final class VanillaCleanupListener implements Listener {
     }
 
     private void apply(World world) {
-        world.setGameRule(GameRule.ANNOUNCE_ADVANCEMENTS, false);
+        world.setGameRule(GameRules.SHOW_ADVANCEMENT_MESSAGES, false);
     }
 }
