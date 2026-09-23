@@ -111,7 +111,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         researchTables.load();
         getServer().getPluginManager().registerEvents(researchTables, this);
 
-        getServer().getPluginManager().registerEvents(new EnchantingManager(), this);
+        getServer().getPluginManager().registerEvents(new EnchantingManager(this), this);
         beds = new BedManager(this);
         getServer().getPluginManager().registerEvents(beds, this);
 
