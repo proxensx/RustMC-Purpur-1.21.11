@@ -204,3 +204,6 @@ safe-zone-upgrader:
   # Jedna proba: 20 ODLAMKOW, 16% szansy. Kilof nigdy nie przepada.
   shard-cost: 20
   chance: 0.16
+  # Przetop: LVL1=8, potem +4 za kazdy kolejny poziom (LVL6=28).
+  smelt-base-shards: 8
+  smelt-per-level: 4
