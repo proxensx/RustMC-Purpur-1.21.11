@@ -210,6 +210,11 @@ public final class RockPlacementManager implements Listener {
         PlacementTarget target = target(player, large);
 
         if (target == null || !target.valid) {
+            if (target != null && plugin.gasStation() != null
+                    && plugin.gasStation().isNearMonument(target.base)) {
+                player.sendMessage(ChatColor.RED
+                        + "Nie mozesz stawiac struktur blisko monumentu.");
+            }
             ActionBar.send(player, ChatColor.RED + "Nie mozesz postawic tutaj tej skalki.");
             player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.7F, 0.75F);
             return;
@@ -264,6 +269,9 @@ public final class RockPlacementManager implements Listener {
 
     private boolean validate(Player player, Location base, boolean large) {
         if (base == null || base.getWorld() == null) return false;
+
+        if (plugin.gasStation() != null
+                && plugin.gasStation().isNearMonument(base)) return false;
 
         if (plugin.safeZone() != null
                 && plugin.safeZone().isInsideBuildBuffer(base)) {
