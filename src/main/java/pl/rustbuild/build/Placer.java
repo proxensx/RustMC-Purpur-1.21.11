@@ -1247,6 +1247,43 @@ public final class Placer {
         }
 
         /*
+         * Schody fundamentowe przy wejsciu moga dzielic techniczny styk
+         * z WALL / DOORWAY / WINDOW / SUPPORT znajdujacym sie DOKLADNIE
+         * na krawedzi fundamentu, do ktorej schody sa przypiete.
+         *
+         * Wczesniej doorway potrafil sam blokowac schody przed drzwiami.
+         * Nie luzujemy pozostalych kolizji - tylko matching attachment edge.
+         */
+        if (pl.type == PieceType.FOUNDATION_STAIRS
+                && o.type.isWallLike()
+                && o.y == pl.y
+                && o.edgeKey != null) {
+
+            String attachmentEdge;
+
+            switch (pl.rot & 3) {
+                case 0:
+                    attachmentEdge = "H:" + pl.x + ":" + pl.y + ":" + pl.z;
+                    break;
+                case 1:
+                    attachmentEdge = "V:" + (pl.x + PieceType.STEP)
+                            + ":" + pl.y + ":" + pl.z;
+                    break;
+                case 2:
+                    attachmentEdge = "H:" + pl.x + ":" + pl.y
+                            + ":" + (pl.z + PieceType.STEP);
+                    break;
+                default:
+                    attachmentEdge = "V:" + pl.x + ":" + pl.y + ":" + pl.z;
+                    break;
+            }
+
+            if (attachmentEdge.equals(o.edgeKey)) {
+                return true;
+            }
+        }
+
+        /*
          * Sasiednie schody fundamentowe moga wspoldzielic boczny LOG.
          * Dzieki temu mozna wypelnic schodami kolejne segmenty wzdluz
          * tej samej krawedzi kilku sasiadujacych fundamentow.
@@ -1667,10 +1704,11 @@ public final class Placer {
                     wn,
                     pl.x,
                     slabY,
-                    pl.z)) {
+                    pl.z)
+                    && !canFillRoofGap(pl)) {
 
                 pl.fail(
-                        "Dach wymaga sciany lub podpory pod spodem."
+                        "Dach wymaga sciany/podpory albo polaczenia z dwoma sasiednimi stropami."
                 );
 
                 return;
@@ -1699,6 +1737,51 @@ public final class Placer {
                 );
             }
         }
+    }
+
+    /**
+     * Pozwala DOMKNAC dziure w suficie bez tworzenia nieskonczonego
+     * lancucha latajacych dachow.
+     *
+     * Kandydat bez sciany pod soba jest legalny tylko wtedy, gdy ma co
+     * najmniej dwa istniejace ROOF-y na SASIEDNICH, prostopadlych bokach.
+     * N+E / E+S / S+W / W+N = OK.
+     * N+S albo E+W nie wystarcza, wiec nadal nie mozna ciagnac mostu
+     * z samych stropow w nieskonczonosc.
+     */
+    private boolean canFillRoofGap(Placement pl) {
+        if (pl == null || pl.type != PieceType.ROOF) {
+            return false;
+        }
+
+        boolean north = false;
+        boolean east = false;
+        boolean south = false;
+        boolean west = false;
+
+        for (Structure s : bm.near(
+                pl.world,
+                pl.x + PieceType.SIZE / 2.0D,
+                pl.z + PieceType.SIZE / 2.0D,
+                PieceType.STEP + 2.0D)) {
+
+            if (s.type != PieceType.ROOF || s.y != pl.y) {
+                continue;
+            }
+
+            int dx = s.x - pl.x;
+            int dz = s.z - pl.z;
+
+            if (dx == 0 && dz == -PieceType.STEP) north = true;
+            else if (dx == PieceType.STEP && dz == 0) east = true;
+            else if (dx == 0 && dz == PieceType.STEP) south = true;
+            else if (dx == -PieceType.STEP && dz == 0) west = true;
+        }
+
+        return (north && east)
+                || (east && south)
+                || (south && west)
+                || (west && north);
     }
 
     // =========================================================
