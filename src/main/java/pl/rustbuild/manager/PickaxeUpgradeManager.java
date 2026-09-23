@@ -94,7 +94,7 @@ public final class PickaxeUpgradeManager implements Listener {
         if (!entity.getWorld().getName().equalsIgnoreCase(worldName)) return false;
 
         double x = plugin.getConfig().getInt("safe-zone-upgrader.x", -24) + 0.5D;
-        double z = plugin.getConfig().getInt("safe-zone-upgrader.z", 10) + 0.5D;
+        double z = plugin.getConfig().getInt("safe-zone-upgrader.z", -8) + 0.5D;
         double dx = entity.getLocation().getX() - x;
         double dz = entity.getLocation().getZ() - z;
         return dx * dx + dz * dz <= 2.25D;
@@ -153,7 +153,7 @@ public final class PickaxeUpgradeManager implements Listener {
         }
 
         int x = plugin.getConfig().getInt("safe-zone-upgrader.x", -24);
-        int z = plugin.getConfig().getInt("safe-zone-upgrader.z", 10);
+        int z = plugin.getConfig().getInt("safe-zone-upgrader.z", -8);
 
         world.getChunkAt(x >> 4, z >> 4).load();
 
