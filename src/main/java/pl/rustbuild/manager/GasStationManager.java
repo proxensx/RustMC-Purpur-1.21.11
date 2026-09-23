@@ -49,8 +49,8 @@ public final class GasStationManager implements Listener {
     private static final int[][] CHEST_OFFSETS = {
             {-19, -11}, {-7, -2}, {-21, -4}, {2, 6}
     };
-    private static final int AREA_X = 44;
-    private static final int AREA_Z = 36;
+    private static final int AREA_X = 50;
+    private static final int AREA_Z = 42;
 
     private final RustBuildPlugin plugin;
     private final Random random = new Random();
