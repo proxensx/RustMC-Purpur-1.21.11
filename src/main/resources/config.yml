@@ -142,7 +142,8 @@ beds:
 # ==================================================
 escape:
   seconds: 30
-  particle-radius: 4.0
+  cooldown-seconds: 60
+  particle-radius: 2.4
 
 # ==================================================
 # LOSOWY SPAWN / RESPAWN
@@ -179,3 +180,4 @@ safe-zone-trader:
   z: 10
   # Cena tymczasowa - potem mozna zmienic bez rekompilacji.
   magic-pickaxe-price-diamonds: 32
+  magic-axe-price-diamonds: 32
