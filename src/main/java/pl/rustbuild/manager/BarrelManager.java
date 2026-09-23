@@ -60,6 +60,7 @@ public final class BarrelManager implements Listener {
 
                 Block at = ground.getRelative(BlockFace.UP);
                 if (!at.getType().isAir()) continue;
+                if (tooCloseToSafeZone(at.getLocation())) continue;
                 if (tooCloseToTrackedBarrel(w, at.getX(), at.getZ(), MIN_SPACING)) continue;
 
                 at.setType(Material.DRAGON_EGG, false);
@@ -103,6 +104,31 @@ public final class BarrelManager implements Listener {
                 || type == Material.RED_SANDSTONE
                 || type == Material.TERRACOTTA
                 || type == Material.SNOW_BLOCK;
+    }
+
+    /**
+     * Barylki nie moga pojawiac sie ani w Safe Zone, ani tuz przy jej borderze.
+     * Safe Zone jest kwadratem, wiec uzywamy tej samej geometrii co jej manager.
+     */
+    private boolean tooCloseToSafeZone(Location location) {
+        if (location == null || location.getWorld() == null) return false;
+
+        String safeWorld = plugin.getConfig().getString("safe-zone.world", "world");
+        if (!location.getWorld().getName().equalsIgnoreCase(safeWorld)) return false;
+
+        double centerX = plugin.getConfig().getDouble("safe-zone.center-x", 0.0D);
+        double centerZ = plugin.getConfig().getDouble("safe-zone.center-z", 0.0D);
+        double radius = Math.max(1.0D, plugin.getConfig().getDouble("safe-zone.radius", 76.0D));
+        double buffer = Math.max(
+                0.0D,
+                plugin.getConfig().getDouble("barrels.safe-zone-buffer", 56.0D)
+        );
+
+        double limit = radius + buffer;
+        double dx = Math.abs(location.getX() - centerX);
+        double dz = Math.abs(location.getZ() - centerZ);
+
+        return dx <= limit && dz <= limit;
     }
 
     private boolean tooCloseToTrackedBarrel(World world, int x, int z, int minDistance) {
