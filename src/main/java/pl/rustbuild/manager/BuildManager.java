@@ -16,6 +16,8 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.BlockDisplay;
+import org.bukkit.entity.Display;
 
 import java.io.File;
 import java.io.IOException;
@@ -571,6 +573,14 @@ public final class BuildManager {
                         structure.world
                 );
 
+        /*
+         * Bloki, ktore naleza tylko do niszczonej konstrukcji, zamieniamy
+         * na chwilowe BlockDisplay. Faktyczny blok znika od razu z kolizji,
+         * a display "osuwa sie" przez kilka tickow.
+         */
+        List<BlockDisplay> collapseDisplays =
+                new ArrayList<BlockDisplay>();
+
         List<Structure> structures =
                 byWorld.get(
                         structure.world
@@ -612,8 +622,38 @@ public final class BuildManager {
 
                     if (world != null) {
 
-                        world.getBlockAt(block.x, block.y, block.z)
-                                .setType(Material.AIR, false);
+                        Block physical =
+                                world.getBlockAt(
+                                        block.x,
+                                        block.y,
+                                        block.z
+                                );
+
+                        if (!physical.getType().isAir()) {
+                            org.bukkit.block.data.BlockData visualData =
+                                    physical.getBlockData().clone();
+
+                            BlockDisplay display = world.spawn(
+                                    physical.getLocation(),
+                                    BlockDisplay.class,
+                                    entity -> {
+                                        entity.setBlock(visualData);
+                                        entity.setPersistent(false);
+                                        entity.setInvulnerable(true);
+                                        entity.setTeleportDuration(8);
+                                        entity.setInterpolationDuration(8);
+                                        entity.setBrightness(
+                                                new Display.Brightness(15, 15)
+                                        );
+                                        entity.setShadowRadius(0.15F);
+                                        entity.setShadowStrength(0.35F);
+                                    }
+                            );
+
+                            collapseDisplays.add(display);
+                        }
+
+                        physical.setType(Material.AIR, false);
                     }
 
                 } else if (world != null) {
@@ -654,10 +694,106 @@ public final class BuildManager {
             }
         }
 
+        animateCollapse(
+                structure,
+                collapseDisplays
+        );
+
         refresh(
                 structure.world,
                 structure.x,
                 structure.z
+        );
+    }
+
+    private void animateCollapse(
+            Structure structure,
+            List<BlockDisplay> displays) {
+
+        if (structure == null
+                || displays == null
+                || displays.isEmpty()) {
+            return;
+        }
+
+        final double centerX =
+                structure.x + PieceType.SIZE / 2.0D;
+
+        final double centerZ =
+                structure.z + PieceType.SIZE / 2.0D;
+
+        /*
+         * Start ruchu tick pozniej, zeby klient najpierw zobaczyl display
+         * dokladnie w miejscu starego bloku. Potem cala konstrukcja osuwa sie
+         * w dol i lekko "rozchodzi" od srodka.
+         */
+        Bukkit.getScheduler().runTask(
+                plugin,
+                () -> {
+                    int index = 0;
+
+                    for (BlockDisplay display : displays) {
+                        if (display == null || !display.isValid()) {
+                            index++;
+                            continue;
+                        }
+
+                        Location from =
+                                display.getLocation();
+
+                        double dx =
+                                from.getX() + 0.5D - centerX;
+
+                        double dz =
+                                from.getZ() + 0.5D - centerZ;
+
+                        double length =
+                                Math.max(
+                                        1.0D,
+                                        Math.hypot(dx, dz)
+                                );
+
+                        double outward =
+                                0.18D
+                                        + (Math.abs(
+                                                (from.getBlockX() * 31
+                                                        + from.getBlockY() * 17
+                                                        + from.getBlockZ() * 13
+                                                        + index)
+                                        ) % 7) * 0.025D;
+
+                        double fall =
+                                2.0D
+                                        + (Math.abs(
+                                                (from.getBlockX() * 11
+                                                        + from.getBlockY() * 7
+                                                        + from.getBlockZ() * 5
+                                                        + index)
+                                        ) % 9) * 0.16D;
+
+                        Location target =
+                                from.clone().add(
+                                        (dx / length) * outward,
+                                        -fall,
+                                        (dz / length) * outward
+                                );
+
+                        display.teleport(target);
+                        index++;
+                    }
+                }
+        );
+
+        Bukkit.getScheduler().runTaskLater(
+                plugin,
+                () -> {
+                    for (BlockDisplay display : displays) {
+                        if (display != null && display.isValid()) {
+                            display.remove();
+                        }
+                    }
+                },
+                13L
         );
     }
 
