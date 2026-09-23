@@ -479,7 +479,7 @@ public final class WaypointManager implements Listener, CommandExecutor {
                 .append(Component.newline())
                 .append(Component.text("↳ " + distance + " m", NamedTextColor.GRAY))
                 .append(Component.newline())
-                .append(Component.text("▣ SKRZYNKI " + ready + "/4",
+                .append(Component.text("▣ BARYLKI " + ready + "/4",
                         ready == 0 ? NamedTextColor.DARK_RED : NamedTextColor.YELLOW)
                         .decorate(TextDecoration.BOLD));
 
