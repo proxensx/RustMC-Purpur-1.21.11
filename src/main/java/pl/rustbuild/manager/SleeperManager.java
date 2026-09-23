@@ -26,6 +26,7 @@ import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import com.destroystokyo.paper.profile.PlayerProfile;
@@ -59,6 +60,8 @@ public final class SleeperManager implements Listener {
     private final Set<UUID> joiningDeath = new HashSet<UUID>();
     private final double maxHp;
     private final boolean enabled;
+    private final long safeZoneLifetimeMillis;
+    private final BukkitTask safeZoneExpiryTask;
 
     public SleeperManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
@@ -66,14 +69,30 @@ public final class SleeperManager implements Listener {
         this.ownerKey = new NamespacedKey(plugin, "sleeper_owner");
         this.enabled = plugin.getConfig().getBoolean("sleepers.enabled", true);
         this.maxHp = Math.max(1.0D, plugin.getConfig().getDouble("sleepers.hp", 100.0D));
+        this.safeZoneLifetimeMillis = Math.max(
+                1L,
+                plugin.getConfig().getLong("sleepers.safe-zone-lifetime-seconds", 900L)
+        ) * 1000L;
+
         load();
 
         if (enabled) {
             Bukkit.getScheduler().runTask(plugin, this::restoreBodies);
+            this.safeZoneExpiryTask = Bukkit.getScheduler().runTaskTimer(
+                    plugin,
+                    this::expireSafeZoneSleepers,
+                    20L,
+                    20L
+            );
+        } else {
+            this.safeZoneExpiryTask = null;
         }
     }
 
     public void close() {
+        if (safeZoneExpiryTask != null) {
+            safeZoneExpiryTask.cancel();
+        }
         save();
     }
 
@@ -129,6 +148,14 @@ public final class SleeperManager implements Listener {
         Player player = event.getPlayer();
         Sleeper sleeper = sleepers.get(player.getUniqueId());
         if (sleeper == null) return;
+
+        // Gdy serwer byl pusty/restartowany i timer minal przed tym tickiem,
+        // rozliczamy wygasniecie Safe Zone natychmiast przy joinie.
+        if (!sleeper.dead
+                && sleeper.safeZoneExpireAt > 0L
+                && sleeper.safeZoneExpireAt <= System.currentTimeMillis()) {
+            expireSafeZoneSleeper(sleeper);
+        }
 
         removeBody(sleeper);
 
@@ -281,6 +308,11 @@ public final class SleeperManager implements Listener {
         s.location = player.getLocation().clone();
         s.hp = maxHp;
         s.dead = false;
+        s.safeZoneExpireAt =
+                plugin.safeZone() != null
+                        && plugin.safeZone().isInside(s.location)
+                ? System.currentTimeMillis() + safeZoneLifetimeMillis
+                : 0L;
         s.storage = cloneItems(inv.getStorageContents());
         s.armor = cloneItems(inv.getArmorContents());
         s.offhand = cloneItem(inv.getItemInOffHand());
@@ -321,6 +353,48 @@ public final class SleeperManager implements Listener {
         sleeper.storage = new ItemStack[0];
         sleeper.armor = new ItemStack[0];
         sleeper.offhand = null;
+    }
+
+    /**
+     * W Safe Zone sleeper nie moze wisiec wiecznie. Po 15 minutach (config)
+     * automatycznie umiera tak jak offline body: itemy wypadaja, snapshot jest
+     * czyszczony, a wlasciciel przy kolejnym joinie dostaje normalna smierc.
+     * Nie przyznajemy nikomu rankingu, bo nie bylo killera.
+     */
+    private void expireSafeZoneSleepers() {
+        long now = System.currentTimeMillis();
+        boolean changed = false;
+
+        for (Sleeper sleeper : new java.util.ArrayList<Sleeper>(sleepers.values())) {
+            if (sleeper == null || sleeper.dead) continue;
+            if (sleeper.safeZoneExpireAt <= 0L || sleeper.safeZoneExpireAt > now) continue;
+
+            expireSafeZoneSleeper(sleeper);
+            changed = true;
+        }
+
+        if (changed) save();
+    }
+
+    private void expireSafeZoneSleeper(Sleeper sleeper) {
+        if (sleeper == null || sleeper.dead) return;
+
+        sleeper.dead = true;
+        sleeper.hp = 0.0D;
+        sleeper.safeZoneExpireAt = 0L;
+
+        Location dropLocation = sleeper.location == null
+                ? null
+                : sleeper.location.clone();
+
+        if (dropLocation != null && dropLocation.getWorld() != null) {
+            dropLocation.getChunk().load();
+            dropItems(dropLocation, sleeper);
+        }
+
+        wipeSnapshot(sleeper);
+        removeBody(sleeper);
+        save();
     }
 
     private void restoreBodies() {
@@ -473,6 +547,7 @@ public final class SleeperManager implements Listener {
                 y.set(base + "dead", s.dead);
                 y.set(base + "hp", s.hp);
                 y.set(base + "held-slot", s.heldSlot);
+                y.set(base + "safe-zone-expire-at", s.safeZoneExpireAt);
 
                 if (s.location != null && s.location.getWorld() != null) {
                     y.set(base + "world", s.location.getWorld().getName());
@@ -512,6 +587,7 @@ public final class SleeperManager implements Listener {
                 s.dead = y.getBoolean(base + "dead", false);
                 s.hp = y.getDouble(base + "hp", maxHp);
                 s.heldSlot = y.getInt(base + "held-slot", 0);
+                s.safeZoneExpireAt = y.getLong(base + "safe-zone-expire-at", 0L);
                 s.location = new Location(world,
                         y.getDouble(base + "x"), y.getDouble(base + "y"), y.getDouble(base + "z"),
                         (float) y.getDouble(base + "yaw"), (float) y.getDouble(base + "pitch"));
@@ -567,6 +643,7 @@ public final class SleeperManager implements Listener {
         Location location;
         double hp;
         boolean dead;
+        long safeZoneExpireAt;
         int heldSlot;
         ItemStack[] storage = new ItemStack[0];
         ItemStack[] armor = new ItemStack[0];
