@@ -503,7 +503,6 @@ public final class RockPlacementManager implements Listener {
         }
 
         previewSignatures.remove(player.getUniqueId());
-        lastTargetSeenAt.remove(player.getUniqueId());
     }
 
     private void clearPreview(Player player, boolean resetModel) {
@@ -514,6 +513,7 @@ public final class RockPlacementManager implements Listener {
             UUID uuid = player.getUniqueId();
             previewSeeds.remove(uuid);
             previewKinds.remove(uuid);
+            lastTargetSeenAt.remove(uuid);
         }
     }
 
