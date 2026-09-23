@@ -131,8 +131,9 @@ public final class GasStationGuardManager implements Listener {
             String name = configured.size() > slot
                     ? configured.get(slot).trim() : DEFAULT_SKINS[slot];
             if (name.isEmpty()) name = DEFAULT_SKINS[slot];
+            final String skinName = name;
             final int index = slot;
-            skinNames.put(index, name);
+            skinNames.put(index, skinName);
             try {
                 PlayerProfile initial = Bukkit.createProfile(name);
                 if (initial.hasTextures()) skinProfiles.put(index, initial);
@@ -142,7 +143,7 @@ public final class GasStationGuardManager implements Listener {
                 initial.update().whenComplete((updated, error) -> {
                     if (error != null) {
                         plugin.getLogger().warning(
-                                "Nie udalo sie pobrac skina ochroniarza " + name
+                                "Nie udalo sie pobrac skina ochroniarza " + skinName
                                         + ": " + error.getMessage());
                         return;
                     }
