@@ -44,6 +44,7 @@ public final class RustBuildPlugin extends JavaPlugin {
     private ToolCupboardManager cupboards;
     private NewPlayerProtectionManager newPlayerProtection;
     private WaypointManager waypoints;
+    private GasStationManager gasStation;
     private SafeZoneManager safeZone;
     private SpawnManager spawns;
     private CraftingManager crafting;
@@ -92,6 +93,10 @@ public final class RustBuildPlugin extends JavaPlugin {
 
         newPlayerProtection = new NewPlayerProtectionManager(this);
         getServer().getPluginManager().registerEvents(newPlayerProtection, this);
+
+        // Jedna stacja per seed; cztery cooldowny loot chests sa zapisywane.
+        gasStation = new GasStationManager(this);
+        getServer().getPluginManager().registerEvents(gasStation, this);
 
         // Lekki, per-player system waypointow. SAFE ZONE jest widoczny zawsze,
         // a waypoint Szafy gracz ustawia klikajac ja w /szafy.
@@ -240,6 +245,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         if (runtimeCommands != null) runtimeCommands.close();
         if (commandTabBlocker != null) commandTabBlocker.removeOnlinePlayers();
         if (waypoints != null) waypoints.close();
+        if (gasStation != null) gasStation.save();
         if (safeZone != null) safeZone.close();
         for (Player p : Bukkit.getOnlinePlayers()) {
             PlayerState st = states.get(p.getUniqueId());
@@ -274,6 +280,10 @@ public final class RustBuildPlugin extends JavaPlugin {
 
     public WaypointManager waypoints() {
         return waypoints;
+    }
+
+    public GasStationManager gasStation() {
+        return gasStation;
     }
 
     public SafeZoneManager safeZone() {
