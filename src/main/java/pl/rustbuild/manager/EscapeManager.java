@@ -27,6 +27,7 @@ import java.util.UUID;
 /**
  * /escape:
  * - 30 s stania w miejscu,
+ * - po udanej ucieczce 60 s cooldownu na kolejne /escape,
  * - bardzo widoczny particle-ring widoczny dla wszystkich,
  * - ruch po XYZ anuluje odliczanie (obracanie kamera nie),
  * - po zakonczeniu: aktywne lozko, a gdy go brak - losowy Rustowy spawn.
@@ -36,14 +37,20 @@ public final class EscapeManager implements Listener, CommandExecutor {
     private final RustBuildPlugin plugin;
     private final long durationMillis;
     private final double radius;
+    private final long cooldownMillis;
     private final Map<UUID, EscapeState> active = new HashMap<UUID, EscapeState>();
+    private final Map<UUID, Long> cooldownUntil = new HashMap<UUID, Long>();
     private final BukkitTask task;
 
     public EscapeManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
         long seconds = Math.max(5L, plugin.getConfig().getLong("escape.seconds", 30L));
         this.durationMillis = seconds * 1000L;
-        this.radius = Math.max(2.0D, plugin.getConfig().getDouble("escape.particle-radius", 4.0D));
+        this.radius = Math.max(1.25D, plugin.getConfig().getDouble("escape.particle-radius", 2.4D));
+        this.cooldownMillis = Math.max(
+                0L,
+                plugin.getConfig().getLong("escape.cooldown-seconds", 60L)
+        ) * 1000L;
 
         this.task = plugin.getServer().getScheduler().runTaskTimer(
                 plugin,
@@ -67,6 +74,19 @@ public final class EscapeManager implements Listener, CommandExecutor {
             player.sendMessage(ChatColor.YELLOW + "Ucieczka juz trwa. Nie ruszaj sie.");
             return true;
         }
+
+        Long until = cooldownUntil.get(uuid);
+        long now = System.currentTimeMillis();
+        if (until != null && until.longValue() > now) {
+            long secondsLeft = Math.max(1L, (until.longValue() - now + 999L) / 1000L);
+            player.sendMessage(
+                    ChatColor.RED + "/escape bedzie dostepne za "
+                            + ChatColor.WHITE + secondsLeft
+                            + ChatColor.RED + " s."
+            );
+            return true;
+        }
+        if (until != null) cooldownUntil.remove(uuid);
 
         if (player.isDead() || player.getHealth() <= 0.0D) {
             return true;
@@ -135,6 +155,12 @@ public final class EscapeManager implements Listener, CommandExecutor {
         }
 
         player.teleport(destination);
+        if (cooldownMillis > 0L) {
+            cooldownUntil.put(
+                    player.getUniqueId(),
+                    System.currentTimeMillis() + cooldownMillis
+            );
+        }
         player.playSound(destination, Sound.ENTITY_ENDERMAN_TELEPORT, 1.0F, 1.15F);
         ActionBar.send(
                 player,
@@ -161,13 +187,13 @@ public final class EscapeManager implements Listener, CommandExecutor {
         World world = origin.getWorld();
         if (world == null) return;
 
-        double bottomY = origin.getY() + 0.10D;
-        double topY = origin.getY() + 2.35D;
+        double bottomY = origin.getY() + 0.08D;
+        double topY = origin.getY() + 1.55D;
 
-        // Dwa geste pierscienie + pionowe slupki co 45 stopni.
+        // Nizszy, ciaśniejszy obreb - blisko gracza zamiast wielkiej klatki.
         // World#spawnParticle wysyla efekt wszystkim graczom, ktorzy maja
         // ten fragment swiata w zasiegu renderowania.
-        int points = 64;
+        int points = 48;
         for (int i = 0; i < points; i++) {
             double angle = (Math.PI * 2.0D * i) / points;
             double x = origin.getX() + Math.cos(angle) * radius;
@@ -179,7 +205,7 @@ public final class EscapeManager implements Listener, CommandExecutor {
                 world.spawnParticle(Particle.FLAME, x, topY, z, 1, 0.0D, 0.0D, 0.0D, 0.0D);
             }
 
-            if (i % 8 == 0) {
+            if (i % 6 == 0) {
                 for (double y = bottomY + 0.35D; y < topY; y += 0.35D) {
                     world.spawnParticle(Particle.END_ROD, x, y, z, 1, 0.0D, 0.0D, 0.0D, 0.0D);
                 }
@@ -240,6 +266,7 @@ public final class EscapeManager implements Listener, CommandExecutor {
     public void close() {
         if (task != null) task.cancel();
         active.clear();
+        cooldownUntil.clear();
     }
 
     private static final class EscapeState {
