@@ -589,11 +589,20 @@ public final class GasStationGuardManager implements Listener {
                             "gas-station.guards.respawn-seconds", 180)));
         }
 
-        lastAttacker.remove(event.getEntity().getUniqueId());
+        UUID savedKiller = lastAttacker.remove(event.getEntity().getUniqueId());
+        Player killer = event.getEntity().getKiller();
+        if (killer == null && savedKiller != null) {
+            killer = Bukkit.getPlayer(savedKiller);
+        }
 
         // Reward is real loot now: it drops from the guard's body instead of
         // being silently inserted into the killer's inventory.
         event.getDrops().add(new ItemStack(Material.GOLDEN_APPLE));
+
+        if (killer != null && killer.isOnline()) {
+            killer.sendMessage(ChatColor.GREEN
+                    + "Pokonales ochroniarza Stacji Benzynowej!");
+        }
     }
 
     public int activeGuards() {
