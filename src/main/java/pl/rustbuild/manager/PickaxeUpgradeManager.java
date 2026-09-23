@@ -52,6 +52,7 @@ public final class PickaxeUpgradeManager implements Listener {
     private static final int INFO_SLOT = 11;
     private static final int PICKAXE_SLOT = 13;
     private static final int UPGRADE_SLOT = 15;
+    private static final int SMELT_SLOT = 17;
     private static final int SHARD_SLOT = 22;
 
     private final RustBuildPlugin plugin;
@@ -324,6 +325,7 @@ public final class PickaxeUpgradeManager implements Listener {
                             "<dark_gray>Slot na kilof jest na srodku.</dark_gray>"
                     )
             );
+            inv.setItem(SMELT_SLOT, item(Material.GRAY_DYE, "<gray>PRZETAPIANIE NIEDOSTEPNE</gray>"));
             return;
         }
 
@@ -336,6 +338,7 @@ public final class PickaxeUpgradeManager implements Listener {
                             "<red>TO NIE JEST MAGICZNY KILOF</red>"
                     )
             );
+            inv.setItem(SMELT_SLOT, item(Material.BARRIER, "<red>NIE MOZNA PRZETOPIC</red>"));
             return;
         }
 
@@ -348,6 +351,16 @@ public final class PickaxeUpgradeManager implements Listener {
                             Material.BARRIER,
                             "<red>KILOF JEST ZNISZCZONY</red>",
                             "<yellow>Najpierw uzyj /naprawkilof.</yellow>"
+                    )
+            );
+            inv.setItem(
+                    SMELT_SLOT,
+                    item(
+                            Material.BLAST_FURNACE,
+                            "<gold><bold>PRZETOP ZNISZCZONY KILOF</bold></gold>",
+                            "<gray>Otrzymasz: <light_purple>" + smeltReward(level) + "x ODLAMEK</light_purple></gray>",
+                            "<red>Kilof zostanie zniszczony.</red>",
+                            "<yellow>SHIFT + KLIK, aby przetopic.</yellow>"
                     )
             );
             return;
@@ -363,6 +376,16 @@ public final class PickaxeUpgradeManager implements Listener {
                             "<aqua>Fortune III</aqua> <dark_gray>•</dark_gray> <white>Unbreaking III</white>"
                     )
             );
+            inv.setItem(
+                    SMELT_SLOT,
+                    item(
+                            Material.BLAST_FURNACE,
+                            "<gold><bold>PRZETOP MAGICZNY KILOF</bold></gold>",
+                            "<gray>Otrzymasz: <light_purple>" + smeltReward(level) + "x ODLAMEK</light_purple></gray>",
+                            "<red>Kilof zostanie zniszczony.</red>",
+                            "<yellow>SHIFT + KLIK, aby przetopic.</yellow>"
+                    )
+            );
             return;
         }
 
@@ -376,6 +399,17 @@ public final class PickaxeUpgradeManager implements Listener {
                         "<dark_gray>Kilof zostaje nawet przy niepowodzeniu.</dark_gray>",
                         "",
                         "<yellow>Kliknij, aby sprobowac.</yellow>"
+                )
+        );
+
+        inv.setItem(
+                SMELT_SLOT,
+                item(
+                        Material.BLAST_FURNACE,
+                        "<gold><bold>PRZETOP MAGICZNY KILOF</bold></gold>",
+                        "<gray>Otrzymasz: <light_purple>" + smeltReward(level) + "x ODLAMEK</light_purple></gray>",
+                        "<red>Kilof zostanie zniszczony.</red>",
+                        "<yellow>SHIFT + KLIK, aby przetopic.</yellow>"
                 )
         );
     }
@@ -434,6 +468,47 @@ public final class PickaxeUpgradeManager implements Listener {
                 event.setCurrentItem(null);
                 refresh(player, top);
             }
+            return;
+        }
+
+        if (raw == SMELT_SLOT) {
+            ItemStack pickaxe = top.getItem(PICKAXE_SLOT);
+
+            if (pickaxe == null
+                    || plugin.safeZoneTrader() == null
+                    || !plugin.safeZoneTrader().isMagicPickaxe(pickaxe)) {
+                player.sendMessage(ChatColor.RED + "Wloz MAGICZNY KILOF do srodkowego slotu.");
+                return;
+            }
+
+            if (!event.isShiftClick()) {
+                player.sendMessage(
+                        ChatColor.YELLOW + "Przetapianie niszczy kilof. Uzyj SHIFT + KLIK, aby potwierdzic."
+                );
+                return;
+            }
+
+            int level = plugin.safeZoneTrader().getMagicPickaxeLevel(pickaxe);
+            int reward = smeltReward(level);
+
+            top.setItem(PICKAXE_SLOT, null);
+            giveShards(player, reward);
+
+            player.sendTitle(
+                    ChatColor.GOLD + "" + ChatColor.BOLD + "KILOF PRZETOPIONY",
+                    ChatColor.LIGHT_PURPLE + "+" + reward + " ODLAMKOW",
+                    5,
+                    35,
+                    10
+            );
+            player.playSound(
+                    player.getLocation(),
+                    Sound.BLOCK_BLASTFURNACE_FIRE_CRACKLE,
+                    1.0F,
+                    0.9F
+            );
+
+            refresh(player, top);
             return;
         }
 
@@ -572,6 +647,44 @@ public final class PickaxeUpgradeManager implements Listener {
 
         player.getInventory().setContents(contents);
         player.updateInventory();
+    }
+
+    private void giveShards(Player player, int amount) {
+        int left = Math.max(0, amount);
+
+        while (left > 0) {
+            int stackSize = Math.min(64, left);
+            left -= stackSize;
+
+            Map<Integer, ItemStack> overflow =
+                    player.getInventory().addItem(createShardItem(stackSize));
+
+            for (ItemStack item : overflow.values()) {
+                player.getWorld().dropItemNaturally(player.getLocation(), item);
+            }
+        }
+
+        player.updateInventory();
+    }
+
+    private int smeltReward(int level) {
+        int base = Math.max(
+                0,
+                plugin.getConfig().getInt(
+                        "safe-zone-upgrader.smelt-base-shards",
+                        8
+                )
+        );
+
+        int perLevel = Math.max(
+                0,
+                plugin.getConfig().getInt(
+                        "safe-zone-upgrader.smelt-per-level",
+                        4
+                )
+        );
+
+        return base + Math.max(0, level - 1) * perLevel;
     }
 
     private int shardCost() {
