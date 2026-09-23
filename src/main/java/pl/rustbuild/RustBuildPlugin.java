@@ -55,6 +55,7 @@ public final class RustBuildPlugin extends JavaPlugin {
     private ResearchTableManager researchTables;
     private BarrelManager barrels;
     private BedManager beds;
+    private DeathRespawnDialogManager deathRespawns;
     private RankingManager ranking;
     private SleeperManager sleepers;
     private KitManager kits;
@@ -107,6 +108,9 @@ public final class RustBuildPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new EnchantingManager(), this);
         beds = new BedManager(this);
         getServer().getPluginManager().registerEvents(beds, this);
+
+        deathRespawns = new DeathRespawnDialogManager(this);
+        getServer().getPluginManager().registerEvents(deathRespawns, this);
 
         escape = new EscapeManager(this);
         getServer().getPluginManager().registerEvents(escape, this);
@@ -218,6 +222,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         if (drops != null) drops.save();
         if (blueprints != null) blueprints.save();
         if (researchTables != null) researchTables.close();
+        if (deathRespawns != null) deathRespawns.close();
         if (beds != null) beds.save();
         if (ranking != null) ranking.save();
         if (sleepers != null) sleepers.close();
@@ -298,6 +303,10 @@ public final class RustBuildPlugin extends JavaPlugin {
 
     public BedManager beds() {
         return beds;
+    }
+
+    public DeathRespawnDialogManager deathRespawns() {
+        return deathRespawns;
     }
 
     public SafeZoneTraderManager safeZoneTrader() {
