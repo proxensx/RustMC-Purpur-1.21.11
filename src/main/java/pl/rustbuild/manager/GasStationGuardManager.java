@@ -376,11 +376,14 @@ public final class GasStationGuardManager implements Listener {
                     guard.nextAttackAt = now + 900L;
                     entity.swingMainHand();
 
-                    // 12 raw damage is about ~2 hearts through full diamond
-                    // armor instead of the ~0.5 heart caused by 4 raw damage.
-                    // Do NOT pass the Mannequin as the Bukkit damage source:
-                    // its built-in impulse is what caused the unnatural launch.
-                    player.damage(12.0D);
+                    // Troche slabszy hit niz poprzednio: 9 raw damage daje
+                    // wyrazny cios, ale nie zjada tak szybko gracza w pancerzu.
+                    // Nie podajemy Mannequina jako damage source, bo jego
+                    // wbudowany impuls powodowal nienaturalne wystrzeliwanie.
+                    if (plugin.ranking() != null) {
+                        plugin.ranking().markGuardHit(player);
+                    }
+                    player.damage(9.0D);
 
                     // Apply our small predictable melee bump one tick later,
                     // after the damage pipeline has finished touching velocity.
@@ -507,14 +510,16 @@ public final class GasStationGuardManager implements Listener {
             away.setY(0.0D);
         }
         if (away.lengthSquared() > 0.0001D) {
-            away.normalize().multiply(0.22D);
+            away.normalize().multiply(0.36D);
         }
 
-        Vector current = player.getVelocity().clone().multiply(0.20D);
+        // Blizej normalnemu PvP: zachowujemy czesc aktualnego pedu i dodajemy
+        // czytelny poziomy knockback + umiarkowane wybicie w gore.
+        Vector current = player.getVelocity().clone().multiply(0.35D);
         Vector result = current.add(away);
         result.setY(player.isOnGround()
-                ? 0.16D
-                : Math.max(-0.05D, Math.min(0.16D, result.getY())));
+                ? 0.30D
+                : Math.max(-0.05D, Math.min(0.30D, result.getY())));
         player.setVelocity(result);
     }
 
