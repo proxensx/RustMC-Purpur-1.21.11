@@ -143,7 +143,7 @@ beds:
 escape:
   seconds: 30
   cooldown-seconds: 60
-  particle-radius: 2.4
+  particle-radius: 1.55
 
 # ==================================================
 # LOSOWY SPAWN / RESPAWN
