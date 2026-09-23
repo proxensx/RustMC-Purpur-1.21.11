@@ -56,15 +56,32 @@ public final class PreviewTask extends BukkitRunnable {
             }
 
             Placement pl = plugin.placer().resolve(p, st);
-            String sig = pl == null ? "none" : pl.signature();
-            // BlockDisplay jest prawdziwa encja preview, wiec nie trzeba jej
-            // okresowo odswiezac jak dawnych client-side fake blokow.
+            long now = System.currentTimeMillis();
+
+            if (pl == null) {
+                // Przy przejezdzaniu celownikiem przez krawedz raycast moze
+                // zgubic socket na pojedynczy update. Zostawiamy stary preview
+                // przez 300ms zamiast robic remove/spawn i efekt stroboskopu.
+                if (!st.ghostDisplays.isEmpty()
+                        && now - st.lastGhostTargetAt <= 300L) {
+                    continue;
+                }
+
+                if (!st.ghostDisplays.isEmpty()) {
+                    plugin.clearGhost(p, st);
+                }
+                st.lastSig = "none";
+                continue;
+            }
+
+            st.lastGhostTargetAt = now;
+            String sig = pl.signature();
+
             if (sig.equals(st.lastSig)) continue;
 
             st.age = 0;
             st.lastSig = sig;
-            plugin.clearGhost(p, st);
-            if (pl != null) plugin.showGhost(p, st, pl);
+            plugin.showGhost(p, st, pl);
         }
     }
 }
