@@ -398,10 +398,18 @@ public final class SleeperManager implements Listener {
     }
 
     private void restoreBodies() {
-        for (Sleeper sleeper : sleepers.values()) {
-            if (!sleeper.dead && Bukkit.getPlayer(sleeper.owner) == null) {
-                spawnOrFindBody(sleeper);
+        long now = System.currentTimeMillis();
+
+        for (Sleeper sleeper : new java.util.ArrayList<Sleeper>(sleepers.values())) {
+            if (sleeper.dead || Bukkit.getPlayer(sleeper.owner) != null) continue;
+
+            if (sleeper.safeZoneExpireAt > 0L
+                    && sleeper.safeZoneExpireAt <= now) {
+                expireSafeZoneSleeper(sleeper);
+                continue;
             }
+
+            spawnOrFindBody(sleeper);
         }
     }
 
@@ -591,6 +599,16 @@ public final class SleeperManager implements Listener {
                 s.location = new Location(world,
                         y.getDouble(base + "x"), y.getDouble(base + "y"), y.getDouble(base + "z"),
                         (float) y.getDouble(base + "yaw"), (float) y.getDouble(base + "pitch"));
+
+                // Migracja starych zapisow sprzed timera Safe Zone.
+                if (!s.dead
+                        && s.safeZoneExpireAt <= 0L
+                        && plugin.safeZone() != null
+                        && plugin.safeZone().isInside(s.location)) {
+                    s.safeZoneExpireAt =
+                            System.currentTimeMillis() + safeZoneLifetimeMillis;
+                }
+
                 s.storage = loadArray(y, base + "storage");
                 s.armor = loadArray(y, base + "armor");
                 s.offhand = y.getItemStack(base + "offhand");
