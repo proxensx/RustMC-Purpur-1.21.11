@@ -433,44 +433,93 @@ public final class RustBuildPlugin extends JavaPlugin {
     }
 
     public void showGhost(Player p, PlayerState st, Placement pl) {
+        List<BlockSpec> visibleBlocks = new ArrayList<BlockSpec>();
+        List<Material> previewMaterials = new ArrayList<Material>();
+
         for (BlockSpec b : pl.blocks) {
-            // AIR w Doorwayu jest logicznym pustym slotem na osobno craftowane
-            // drzwi. Nie pokazujemy tam ghost-glassa, zeby preview mial realny otwor.
             if (b.mat == Material.AIR) continue;
             if (!manager.occupants(p.getWorld().getName(), b.x, b.y, b.z).isEmpty()) continue;
-
-            Location l = new Location(p.getWorld(), b.x, b.y, b.z);
             if (PreviewSafety.near(p.getLocation(), b.x, b.y, b.z)) continue;
 
             Material preview;
             if (!pl.valid) {
-                // Niepoprawny placement zawsze pokazujemy caly na czerwono.
                 preview = Material.RED_STAINED_GLASS;
             } else if (isFunctionalPreviewBlock(pl, b)) {
-                // Funkcyjny srodek konstrukcji: podloga 3x3, drzwi/brama albo schody.
                 preview = Material.LIGHT_BLUE_STAINED_GLASS;
             } else {
                 preview = Material.LIME_STAINED_GLASS;
             }
 
-            /*
-             * BlockDisplay nie jest blokiem i nie ma hitboxa do kopania.
-             * Full-bright + brak cienia daje rowniejszy, czystszy podglad
-             * niezaleznie od pory dnia i oswietlenia terenu.
-             */
-            BlockDisplay display = p.getWorld().spawn(l, BlockDisplay.class, entity -> {
-                entity.setBlock(preview.createBlockData());
-                entity.setPersistent(false);
-                entity.setInvulnerable(true);
-                entity.setVisibleByDefault(false);
-                entity.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
-                entity.setShadowRadius(0.0F);
-                entity.setShadowStrength(0.0F);
-            });
+            visibleBlocks.add(b);
+            previewMaterials.add(preview);
+        }
 
-            p.showEntity(this, display);
-            st.ghostDisplays.add(display);
-            st.ghost.add(l);
+        boolean reusable =
+                st.ghostDisplays.size() == visibleBlocks.size();
+
+        if (reusable) {
+            for (BlockDisplay display : st.ghostDisplays) {
+                if (display == null || !display.isValid()) {
+                    reusable = false;
+                    break;
+                }
+            }
+        }
+
+        if (!reusable) {
+            clearGhost(p, st);
+
+            for (int i = 0; i < visibleBlocks.size(); i++) {
+                BlockSpec b = visibleBlocks.get(i);
+                Material preview = previewMaterials.get(i);
+                Location location =
+                        new Location(p.getWorld(), b.x, b.y, b.z);
+
+                BlockDisplay display = p.getWorld().spawn(
+                        location,
+                        BlockDisplay.class,
+                        entity -> {
+                            entity.setBlock(preview.createBlockData());
+                            entity.setPersistent(false);
+                            entity.setInvulnerable(true);
+                            entity.setVisibleByDefault(false);
+                            entity.setBrightness(
+                                    new org.bukkit.entity.Display.Brightness(15, 15)
+                            );
+                            entity.setShadowRadius(0.0F);
+                            entity.setShadowStrength(0.0F);
+                            entity.setTeleportDuration(3);
+                        }
+                );
+
+                p.showEntity(this, display);
+                st.ghostDisplays.add(display);
+                st.ghost.add(location);
+            }
+            return;
+        }
+
+        /*
+         * Smooth preview: zamiast remove -> spawn przy kazdym socketcie
+         * przesuwamy te same BlockDisplay. Klient interpoluje ruch przez 3 ticki,
+         * wiec nie ma juz bialego/czerwonego flashowania.
+         */
+        st.ghost.clear();
+
+        for (int i = 0; i < visibleBlocks.size(); i++) {
+            BlockSpec b = visibleBlocks.get(i);
+            Material preview = previewMaterials.get(i);
+            BlockDisplay display = st.ghostDisplays.get(i);
+            Location destination =
+                    new Location(p.getWorld(), b.x, b.y, b.z);
+
+            if (display.getBlock().getMaterial() != preview) {
+                display.setBlock(preview.createBlockData());
+            }
+
+            display.setTeleportDuration(3);
+            display.teleport(destination);
+            st.ghost.add(destination);
         }
     }
 
