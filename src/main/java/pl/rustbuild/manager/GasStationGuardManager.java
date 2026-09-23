@@ -17,6 +17,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Zombie;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -77,6 +78,8 @@ public final class GasStationGuardManager implements Listener {
         boolean healing;
         boolean healUsed;
         long healFinishAt;
+        long regenUntil;
+        long nextRegenAt;
         double lastX;
         double lastZ;
         int stuckPulses;
@@ -289,14 +292,25 @@ public final class GasStationGuardManager implements Listener {
             return;
         }
 
+        // After the apple is eaten, HP comes back quickly for a short time.
+        // This is deliberately server-side/deterministic instead of depending
+        // on potion-effect quirks of Mannequins.
+        if (guard.healUsed && now < guard.regenUntil
+                && now >= guard.nextRegenAt
+                && entity.getHealth() < entity.getMaxHealth()) {
+            guard.nextRegenAt = now + 200L;
+            entity.setHealth(Math.min(entity.getMaxHealth(),
+                    entity.getHealth() + 1.5D));
+        }
+
         Player player = guard.target == null ? null : Bukkit.getPlayer(guard.target);
 
         // Rust-like "panic heal": once per life, a badly wounded guard
         // backs away while visibly eating a golden apple, then returns to combat.
-        if (!guard.healUsed && entity.getHealth() <= 10.0D) {
+        if (!guard.healUsed && entity.getHealth() <= 12.0D) {
             if (!guard.healing) {
                 guard.healing = true;
-                guard.healFinishAt = now + 1600L;
+                guard.healFinishAt = now + 900L;
                 EntityEquipment equipment = entity.getEquipment();
                 if (equipment != null) {
                     equipment.setItemInMainHand(new ItemStack(Material.GOLDEN_APPLE));
@@ -328,11 +342,13 @@ public final class GasStationGuardManager implements Listener {
             guard.healing = false;
             guard.healUsed = true;
             entity.setHealth(Math.min(entity.getMaxHealth(),
-                    entity.getHealth() + 8.0D));
+                    entity.getHealth() + 12.0D));
             entity.setAbsorptionAmount(Math.max(entity.getAbsorptionAmount(), 4.0D));
+            guard.regenUntil = now + 2400L;
+            guard.nextRegenAt = now + 200L;
             EntityEquipment equipment = entity.getEquipment();
             if (equipment != null) {
-                equipment.setItemInMainHand(new ItemStack(Material.DIAMOND_SWORD));
+                equipment.setItemInMainHand(guardSword());
             }
             entity.getWorld().playSound(entity.getLocation(),
                     Sound.ENTITY_PLAYER_BURP, 0.65F, 1.15F);
@@ -358,8 +374,22 @@ public final class GasStationGuardManager implements Listener {
                 stop(entity);
                 if (now >= guard.nextAttackAt && entity.hasLineOfSight(player)) {
                     guard.nextAttackAt = now + 900L;
-                    player.damage(4.0D, entity);
-                    applyNaturalKnockback(player, entity);
+                    entity.swingMainHand();
+
+                    // 12 raw damage is about ~2 hearts through full diamond
+                    // armor instead of the ~0.5 heart caused by 4 raw damage.
+                    // Do NOT pass the Mannequin as the Bukkit damage source:
+                    // its built-in impulse is what caused the unnatural launch.
+                    player.damage(12.0D);
+
+                    // Apply our small predictable melee bump one tick later,
+                    // after the damage pipeline has finished touching velocity.
+                    Bukkit.getScheduler().runTask(plugin, () -> {
+                        if (player.isOnline() && !player.isDead()
+                                && player.getWorld() == entity.getWorld()) {
+                            applyNaturalKnockback(player, entity);
+                        }
+                    });
                 }
             } else {
                 moveToward(guard, delta, 0.27D);
@@ -475,12 +505,21 @@ public final class GasStationGuardManager implements Listener {
             away.setY(0.0D);
         }
         if (away.lengthSquared() > 0.0001D) {
-            away.normalize().multiply(0.32D);
+            away.normalize().multiply(0.22D);
         }
-        // Replace the mannequin's odd physics impulse with a small, predictable
-        // vanilla-like melee bump instead of stacking another knockback.
-        away.setY(player.isOnGround() ? 0.24D : Math.max(0.0D, player.getVelocity().getY()));
-        player.setVelocity(away);
+
+        Vector current = player.getVelocity().clone().multiply(0.20D);
+        Vector result = current.add(away);
+        result.setY(player.isOnGround()
+                ? 0.16D
+                : Math.max(-0.05D, Math.min(0.16D, result.getY())));
+        player.setVelocity(result);
+    }
+
+    private ItemStack guardSword() {
+        ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
+        sword.addUnsafeEnchantment(Enchantment.SHARPNESS, 3);
+        return sword;
     }
 
     private int stationFloorY(World world) {
@@ -550,7 +589,7 @@ public final class GasStationGuardManager implements Listener {
                 equipment.setChestplate(new ItemStack(Material.DIAMOND_CHESTPLATE));
                 equipment.setLeggings(new ItemStack(Material.DIAMOND_LEGGINGS));
                 equipment.setBoots(new ItemStack(Material.DIAMOND_BOOTS));
-                equipment.setItemInMainHand(new ItemStack(Material.DIAMOND_SWORD));
+                equipment.setItemInMainHand(guardSword());
 
                 // Mannequin nie jest Mobem. Paper rzuca
                 // IllegalArgumentException przy set*DropChance(...) dla
