@@ -472,6 +472,8 @@ public final class WaypointManager implements Listener, CommandExecutor {
 
         int distance = horizontalDistance(player.getLocation(), target);
         int ready = plugin.gasStation().availableChests();
+        int guards = plugin.gasStationGuards() == null
+                ? 0 : plugin.gasStationGuards().activeGuards();
 
         Component text = Component.text("◆ ", NamedTextColor.GOLD)
                 .append(Component.text("STACJA BENZYNOWA", NamedTextColor.RED)
@@ -481,6 +483,10 @@ public final class WaypointManager implements Listener, CommandExecutor {
                 .append(Component.newline())
                 .append(Component.text("▣ BECZKI " + ready + "/4",
                         ready == 0 ? NamedTextColor.DARK_RED : NamedTextColor.YELLOW)
+                        .decorate(TextDecoration.BOLD))
+                .append(Component.newline())
+                .append(Component.text("♟ STRAŻNICY " + guards + "/4",
+                        guards == 0 ? NamedTextColor.GREEN : NamedTextColor.RED)
                         .decorate(TextDecoration.BOLD));
 
         updateProjectedDisplay(player, gasStationDisplays, target, text, 0.12D);
