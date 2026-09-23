@@ -2,7 +2,6 @@ package pl.rustbuild.manager;
 
 import pl.rustbuild.RustBuildPlugin;
 import pl.rustbuild.model.Structure;
-import pl.rustbuild.model.PieceType;
 import pl.rustbuild.util.ActionBar;
 
 import org.bukkit.ChatColor;
@@ -12,6 +11,7 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Sound;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -248,11 +248,14 @@ public final class RockPlacementManager implements Listener {
 
     private PlacementTarget target(Player player, boolean large) {
         RayTraceResult trace = player.rayTraceBlocks(7.0D);
-        if (trace == null || trace.getHitBlock() == null || trace.getHitBlockFace() == null) {
+        // Skalka jest obiektem NA ziemi, a nie dekoracja sufitu lub sciany.
+        // Wymagamy trafienia w GORNA powierzchnie bloku (rowniez dla preview).
+        if (trace == null || trace.getHitBlock() == null
+                || trace.getHitBlockFace() != BlockFace.UP) {
             return null;
         }
 
-        Block baseBlock = trace.getHitBlock().getRelative(trace.getHitBlockFace());
+        Block baseBlock = trace.getHitBlock().getRelative(BlockFace.UP);
         Location base = baseBlock.getLocation();
         boolean valid = validate(player, base, large);
 
@@ -294,12 +297,10 @@ public final class RockPlacementManager implements Listener {
             if (offset[1] == 0) {
                 Block support = block.getRelative(0, -1, 0);
 
-                // Crafted resource node nie moze byc uzywany jako dekoracja /
-                // przeszkoda na bazie. Jesli choc jeden blok footprintu opiera
-                // sie o konstrukcje FOUNDATION, caly placement jest niewazny.
+                // Bez skalek na fundamentach, dachach i innych elementach
+                // bazy. Caly dolny footprint musi opierac sie na terenie.
                 Structure supportStructure = plugin.manager().getAt(support);
-                if (supportStructure != null
-                        && supportStructure.type == PieceType.FOUNDATION) {
+                if (supportStructure != null) {
                     return false;
                 }
 
