@@ -325,8 +325,8 @@ public final class GasStationGuardManager implements Listener {
 
     private boolean inside(Location location, GasStationLocator.Site site) {
         return location != null
-                && Math.abs(location.getX() - site.x()) <= 37.0D
-                && Math.abs(location.getZ() - site.z()) <= 30.0D;
+                && Math.abs(location.getX() - site.x()) <= 50.0D
+                && Math.abs(location.getZ() - site.z()) <= 42.0D;
     }
 
     private void moveToward(Guard guard, Vector delta, double speed) {
