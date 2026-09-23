@@ -19,6 +19,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
+import pl.rustbuild.RustBuildPlugin;
 
 import java.util.Arrays;
 import java.util.List;
@@ -26,6 +27,11 @@ import java.util.Locale;
 
 public final class EnchantingManager implements Listener {
     public static final String TITLE = ChatColor.GOLD + "Enchanting " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Ulepszenia";
+    private final RustBuildPlugin plugin;
+
+    public EnchantingManager(RustBuildPlugin plugin) {
+        this.plugin = plugin;
+    }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void interact(PlayerInteractEvent e) {
@@ -45,18 +51,22 @@ public final class EnchantingManager implements Listener {
         fill(inv);
         int slot = 10;
         if (isArmor(hand.getType())) {
-            slot = addSeries(inv, slot, "Protection", Enchantment.PROTECTION, 1, 3);
-            slot = addSeries(inv, 19, "Unbreaking", Enchantment.UNBREAKING, 1, 3);
+            slot = addSeries(p, inv, slot, "Protection", Enchantment.PROTECTION, 1, 3);
+            slot = addSeries(p, inv, 19, "Unbreaking", Enchantment.UNBREAKING, 1, 3);
         } else if (isSword(hand.getType())) {
-            addSeries(inv, 10, "Sharpness", Enchantment.SHARPNESS, 1, 5);
-            addSeries(inv, 19, "Unbreaking", Enchantment.UNBREAKING, 1, 3);
-            addSeries(inv, 28, "Fire Aspect", Enchantment.FIRE_ASPECT, 1, 2);
-            addSeries(inv, 37, "Knockback", Enchantment.KNOCKBACK, 1, 1);
+            addSeries(p, inv, 10, "Sharpness", Enchantment.SHARPNESS, 1, 5);
+            addSeries(p, inv, 19, "Unbreaking", Enchantment.UNBREAKING, 1, 3);
+            addSeries(p, inv, 28, "Fire Aspect", Enchantment.FIRE_ASPECT, 1, 2);
+            addSeries(p, inv, 37, "Knockback", Enchantment.KNOCKBACK, 1, 1);
         } else if (isPickaxe(hand.getType()) || isAxe(hand.getType())) {
             // Kilofy i siekiery maja ten sam zestaw ulepszen resource-gathering.
-            addSeries(inv, 10, "Efficiency", Enchantment.EFFICIENCY, 1, 5);
-            addSeries(inv, 19, "Unbreaking", Enchantment.UNBREAKING, 1, 3);
-            addSeries(inv, 28, "Fortune", Enchantment.FORTUNE, 1, 3);
+            addSeries(p, inv, 10, "Efficiency", Enchantment.EFFICIENCY, 1, 5);
+            addSeries(p, inv, 19, "Unbreaking", Enchantment.UNBREAKING, 1, 3);
+            addSeries(p, inv, 28, "Fortune", Enchantment.FORTUNE, 1, 3);
+        } else if (isBow(hand.getType())) {
+            addSeries(p, inv, 10, "Power", Enchantment.POWER, 1, 5);
+            addSeries(p, inv, 19, "Punch", Enchantment.PUNCH, 1, 2);
+            addSeries(p, inv, 28, "Unbreaking", Enchantment.UNBREAKING, 1, 3);
         } else {
             p.sendMessage(ChatColor.RED + "Tego przedmiotu nie mozna ulepszac w tym stole.");
             return;
@@ -64,17 +74,30 @@ public final class EnchantingManager implements Listener {
         p.openInventory(inv);
     }
 
-    private int addSeries(Inventory inv, int slot, String label, Enchantment ench, int min, int max) {
-        for (int lvl=min; lvl<=max; lvl++) inv.setItem(slot++, book(label, ench, lvl));
+    private int addSeries(Player viewer, Inventory inv, int slot, String label,
+                          Enchantment ench, int min, int max) {
+        for (int lvl = min; lvl <= max; lvl++) {
+            inv.setItem(slot++, book(viewer, label, ench, lvl));
+        }
         return slot;
     }
 
-    private ItemStack book(String label, Enchantment ench, int lvl) {
+    private ItemStack book(Player viewer, String label, Enchantment ench, int lvl) {
         ItemStack it = new ItemStack(Material.ENCHANTED_BOOK);
         ItemMeta m = it.getItemMeta();
-        m.setDisplayName(ChatColor.AQUA + label + " " + roman(lvl));
-        m.setLore(Arrays.asList(ChatColor.GRAY + "Koszt: " + ChatColor.GREEN + (lvl*10) + " poziomow XP",
-                ChatColor.DARK_GRAY + "ENCH:" + enchantId(ench) + ":" + lvl));
+        String blueprintId = "enchant_" + enchantId(ench);
+        boolean unlocked = plugin.blueprints() != null
+                && plugin.blueprints().hasLearnedId(viewer, blueprintId);
+        m.setDisplayName((unlocked ? ChatColor.AQUA : ChatColor.RED)
+                + label + " " + roman(lvl));
+        m.setLore(Arrays.asList(
+                ChatColor.GRAY + "Koszt: " + ChatColor.GREEN + (lvl * 10) + " poziomow XP",
+                unlocked
+                        ? ChatColor.GREEN + "Schemat: ODBLOKOWANY"
+                        : ChatColor.RED + "Schemat: ZABLOKOWANY ("
+                          + ChatColor.YELLOW + blueprintId + ChatColor.RED + ")",
+                ChatColor.DARK_GRAY + "ENCH:" + enchantId(ench) + ":" + lvl
+        ));
         it.setItemMeta(m);
         return it;
     }
@@ -96,6 +119,14 @@ public final class EnchantingManager implements Listener {
         }
         if(!allowed(hand.getType(),choice.enchant)){
             p.sendMessage(ChatColor.RED+"Ten enchant nie pasuje do przedmiotu, ktory trzymasz w rece.");
+            return;
+        }
+        String requiredBlueprint = "enchant_" + enchantId(choice.enchant);
+        if (plugin.blueprints() == null
+                || !plugin.blueprints().hasLearnedId(p, requiredBlueprint)) {
+            p.sendMessage(ChatColor.RED + "Najpierw odblokuj schemat: "
+                    + ChatColor.YELLOW + prettyEnchant(choice.enchant)
+                    + ChatColor.RED + " (/schematy).");
             return;
         }
         int currentLevel = hand.getEnchantmentLevel(choice.enchant);
@@ -146,6 +177,11 @@ public final class EnchantingManager implements Listener {
                     || sameEnchant(e, Enchantment.UNBREAKING)
                     || sameEnchant(e, Enchantment.FORTUNE);
         }
+        if (isBow(m)) {
+            return sameEnchant(e, Enchantment.POWER)
+                    || sameEnchant(e, Enchantment.PUNCH)
+                    || sameEnchant(e, Enchantment.UNBREAKING);
+        }
         return false;
     }
 
@@ -173,6 +209,7 @@ public final class EnchantingManager implements Listener {
         }
         return out.toString();
     }
+    private boolean isBow(Material m){return m==Material.BOW;}
     private boolean isArmor(Material m){return m==Material.IRON_HELMET||m==Material.IRON_CHESTPLATE||m==Material.IRON_LEGGINGS||m==Material.IRON_BOOTS||m==Material.DIAMOND_HELMET||m==Material.DIAMOND_CHESTPLATE||m==Material.DIAMOND_LEGGINGS||m==Material.DIAMOND_BOOTS;}
     private boolean isSword(Material m){return m==Material.IRON_SWORD||m==Material.DIAMOND_SWORD||m==Material.WOODEN_SWORD||m==Material.STONE_SWORD||m==Material.GOLDEN_SWORD;}
     private boolean isPickaxe(Material m){return m==Material.WOODEN_PICKAXE||m==Material.STONE_PICKAXE||m==Material.IRON_PICKAXE||m==Material.DIAMOND_PICKAXE||m==Material.GOLDEN_PICKAXE;}
