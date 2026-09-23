@@ -149,12 +149,14 @@ public final class RockManager implements Listener {
     }
 
     /**
-     * Naturalne skalki z RustWorldGen sa nadal STONE-only.
-     * Szersza lista materialow sluzy crafted skalkom graczy, ale nie moze
-     * sprawic, ze losowy andesite/granite z mapy stanie sie automatycznie nodem.
+     * RustWorldGen 2.9 uzywa STONE z domieszka ANDESITE i DIORITE.
+     * Proceduralna wysokosc podlogi sprawdzana w discoverRock gwarantuje,
+     * ze luzne bloki biomu nie zostana blednie zakwalifikowane jako node.
      */
     private boolean isNaturalRock(Block b) {
-        return b != null && b.getType() == Material.STONE;
+        return b != null && (b.getType() == Material.STONE
+                || b.getType() == Material.ANDESITE
+                || b.getType() == Material.DIORITE);
     }
 
     private boolean isLog(Block b) {
