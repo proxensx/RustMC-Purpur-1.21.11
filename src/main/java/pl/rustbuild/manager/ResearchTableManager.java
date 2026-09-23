@@ -521,7 +521,9 @@ public final class ResearchTableManager implements Listener {
             display.setPersistent(false);
             display.setInvulnerable(true);
             display.setBillboard(Display.Billboard.CENTER);
-            display.setSeeThrough(true);
+            // Research Table nie jest waypointem. Hologram ma byc widoczny
+            // tylko wtedy, gdy faktycznie widzisz stol - bez wallhacka przez baze.
+            display.setSeeThrough(false);
             display.setShadowed(true);
             display.setDefaultBackground(false);
             display.text(textFor(data));
