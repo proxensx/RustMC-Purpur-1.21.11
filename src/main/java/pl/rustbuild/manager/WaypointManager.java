@@ -347,7 +347,7 @@ public final class WaypointManager implements Listener, CommandExecutor {
 
         int distance = horizontalDistance(player.getLocation(), target);
 
-        Component text = Component.text("◆ ", NamedTextColor.GREEN)
+        Component text = Component.text("⌖ ", NamedTextColor.GOLD)
                 .append(
                         Component.text("SAFE ZONE", NamedTextColor.GREEN)
                                 .decorate(TextDecoration.BOLD)
@@ -355,7 +355,7 @@ public final class WaypointManager implements Listener, CommandExecutor {
                 .append(Component.newline())
                 .append(
                         Component.text(
-                                "• " + distance + " blokow",
+                                "↳ " + distance + " m",
                                 NamedTextColor.GRAY
                         )
                 );
@@ -467,8 +467,8 @@ public final class WaypointManager implements Listener, CommandExecutor {
         boolean defaultName = "Szafa".equalsIgnoreCase(cupboardName);
         String mainTitle = defaultName ? "SZAFA" : cupboardName;
         String subTitle = defaultName
-                ? "• " + distance + " blokow"
-                : "SZAFA  •  " + distance + " blokow";
+                ? "↳ " + distance + " m"
+                : "SZAFA  •  " + distance + " m";
 
         Component text = Component.text("◆ ", NamedTextColor.GOLD)
                 .append(
