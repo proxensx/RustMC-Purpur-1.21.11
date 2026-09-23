@@ -56,6 +56,7 @@ public final class GasStationGuardManager implements Listener {
     private final NamespacedKey guardKey;
     private final Map<Integer, Guard> guards = new HashMap<>();
     private final Map<Integer, Long> respawnAt = new HashMap<>();
+    private final Map<Integer, Long> lastSpawnWarning = new HashMap<>();
     private final Set<UUID> insidePlayers = new HashSet<>();
     private final Map<UUID, UUID> lastAttacker = new HashMap<>();
     private final Map<Integer, PlayerProfile> skinProfiles = new HashMap<>();
@@ -214,7 +215,7 @@ public final class GasStationGuardManager implements Listener {
         for (Player player : world.getPlayers()) {
             double dx = player.getLocation().getX() - site.x();
             double dz = player.getLocation().getZ() - site.z();
-            if (dx * dx + dz * dz <= 105.0D * 105.0D) {
+            if (dx * dx + dz * dz <= 170.0D * 170.0D) {
                 nearby = true;
                 break;
             }
@@ -226,14 +227,34 @@ public final class GasStationGuardManager implements Listener {
         for (int slot = 0; slot < POSITIONS.length; slot++) {
             int gx = site.x() + POSITIONS[slot][0];
             int gz = site.z() + POSITIONS[slot][1];
-            if (!world.isChunkLoaded(gx >> 4, gz >> 4)) continue;
+            if (!world.isChunkLoaded(gx >> 4, gz >> 4)) {
+                // The station can be visible while the corner guard chunk
+                // is outside the player's simulation distance. Once someone
+                // ENTERS the monument, load the four actual guard chunks.
+                if (currentlyInside.isEmpty()) continue;
+                world.getChunkAt(gx >> 4, gz >> 4);
+            }
 
             Guard guard = guards.get(slot);
             if (guard == null || !guard.mannequin.isValid()
                     || guard.mannequin.isDead()) {
                 guards.remove(slot);
                 if (now >= respawnAt.getOrDefault(slot, 0L)) {
-                    spawn(world, gx, gz, slot);
+                    try {
+                        spawn(world, gx, gz, slot);
+                    } catch (RuntimeException | LinkageError error) {
+                        // A single invalid skin/profile/spawn must not stop
+                        // the entire two-tick guard scheduler permanently.
+                        respawnAt.put(slot, now + 10000L);
+                        if (now >= lastSpawnWarning.getOrDefault(slot, 0L)) {
+                            lastSpawnWarning.put(slot, now + 60000L);
+                            plugin.getLogger().warning(
+                                    "[Stacja] NPC ochraniarz " + (slot + 1)
+                                            + " nie pojawil sie w chunku "
+                                            + (gx >> 4) + "," + (gz >> 4)
+                                            + ": " + error);
+                        }
+                    }
                 }
                 continue;
             }
