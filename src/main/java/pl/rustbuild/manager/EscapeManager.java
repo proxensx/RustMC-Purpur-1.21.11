@@ -46,7 +46,7 @@ public final class EscapeManager implements Listener, CommandExecutor {
         this.plugin = plugin;
         long seconds = Math.max(5L, plugin.getConfig().getLong("escape.seconds", 30L));
         this.durationMillis = seconds * 1000L;
-        this.radius = Math.max(1.25D, plugin.getConfig().getDouble("escape.particle-radius", 2.4D));
+        this.radius = Math.max(1.0D, plugin.getConfig().getDouble("escape.particle-radius", 1.55D));
         this.cooldownMillis = Math.max(
                 0L,
                 plugin.getConfig().getLong("escape.cooldown-seconds", 60L)
@@ -187,13 +187,13 @@ public final class EscapeManager implements Listener, CommandExecutor {
         World world = origin.getWorld();
         if (world == null) return;
 
-        double bottomY = origin.getY() + 0.08D;
-        double topY = origin.getY() + 1.55D;
+        double bottomY = origin.getY() + 0.06D;
+        double topY = origin.getY() + 1.05D;
 
         // Nizszy, ciaśniejszy obreb - blisko gracza zamiast wielkiej klatki.
         // World#spawnParticle wysyla efekt wszystkim graczom, ktorzy maja
         // ten fragment swiata w zasiegu renderowania.
-        int points = 48;
+        int points = 40;
         for (int i = 0; i < points; i++) {
             double angle = (Math.PI * 2.0D * i) / points;
             double x = origin.getX() + Math.cos(angle) * radius;
@@ -205,8 +205,8 @@ public final class EscapeManager implements Listener, CommandExecutor {
                 world.spawnParticle(Particle.FLAME, x, topY, z, 1, 0.0D, 0.0D, 0.0D, 0.0D);
             }
 
-            if (i % 6 == 0) {
-                for (double y = bottomY + 0.35D; y < topY; y += 0.35D) {
+            if (i % 5 == 0) {
+                for (double y = bottomY + 0.28D; y < topY; y += 0.28D) {
                     world.spawnParticle(Particle.END_ROD, x, y, z, 1, 0.0D, 0.0D, 0.0D, 0.0D);
                 }
             }
