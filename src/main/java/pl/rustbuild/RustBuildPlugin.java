@@ -633,6 +633,23 @@ public final class RustBuildPlugin extends JavaPlugin {
                         + "Otrzymales: Plan Budowy, Mlotek, Szafe, Stol Badawczy, Drzwi, obie Skalki i testowe Odlamki.");
                 return true;
 
+            case "guards":
+                if (!p.hasPermission("rustbuild.admin")) {
+                    p.sendMessage(ChatColor.RED + "Brak uprawnien.");
+                    return true;
+                }
+                if (gasStationGuards == null) {
+                    p.sendMessage(ChatColor.RED + "System ochroniarzy nie zostal zainicjalizowany.");
+                    return true;
+                }
+                if (args.length >= 2 && args[1].equalsIgnoreCase("respawn")) {
+                    gasStationGuards.forceRespawn();
+                    p.sendMessage(ChatColor.YELLOW + "Reset NPC zakonczony. Ochroniarze pojawia sie"
+                            + " przy nastepnym ticku, gdy bedziesz w strefie stacji.");
+                }
+                gasStationGuards.sendDiagnostics(p);
+                return true;
+
             case "piece":
                 if (args.length < 2) {
                     p.sendMessage(ChatColor.RED + "Uzycie: /plan piece <" + Arrays.toString(PieceType.values()) + ">");
