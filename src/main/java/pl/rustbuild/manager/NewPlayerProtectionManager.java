@@ -64,7 +64,7 @@ public final class NewPlayerProtectionManager implements Listener, org.bukkit.co
         this.file = new File(plugin.getDataFolder(), "new-player-protection.yml");
         this.durationMillis = Math.max(
                 1L,
-                plugin.getConfig().getLong("new-player-protection.seconds", 300L)
+                plugin.getConfig().getLong("new-player-protection.seconds", 1800L)
         ) * 1000L;
 
         load();
@@ -347,7 +347,8 @@ public final class NewPlayerProtectionManager implements Listener, org.bukkit.co
                 named(
                         Material.RED_DYE,
                         ChatColor.RED + "" + ChatColor.BOLD + "TAK - USUN OCHRONE",
-                        ChatColor.GRAY + "Ta decyzja jest nieodwracalna.",
+                        ChatColor.RED + "" + ChatColor.BOLD + "OCHRONA ZNIKA NA ZAWSZE!",
+                        ChatColor.GRAY + "Nie bedzie mozna jej ponownie wlaczyc.",
                         ChatColor.YELLOW + "Kliknij, aby potwierdzic."
                 )
         );
