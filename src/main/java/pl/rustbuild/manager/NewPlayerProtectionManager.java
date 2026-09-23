@@ -40,7 +40,7 @@ import java.util.UUID;
 /**
  * Ochrona nowego gracza:
  * - aktywowana TYLKO przy pierwszym wejsciu przez FirstJoinListener,
- * - domyslnie 5 minut,
+ * - domyslnie 30 minut,
  * - blokuje PvP w obie strony,
  * - chroniony gracz nie moze wejsc na wrogie terytorium Szafy,
  * - /ochrona otwiera potwierdzenie dobrowolnego, przedwczesnego wylaczenia.
