@@ -9,6 +9,7 @@ import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
@@ -73,6 +74,9 @@ public final class GasStationGuardManager implements Listener {
         final Location home;
         UUID target;
         long nextAttackAt;
+        boolean healing;
+        boolean healUsed;
+        long healFinishAt;
         double lastX;
         double lastZ;
         int stuckPulses;
@@ -286,6 +290,53 @@ public final class GasStationGuardManager implements Listener {
         }
 
         Player player = guard.target == null ? null : Bukkit.getPlayer(guard.target);
+
+        // Rust-like "panic heal": once per life, a badly wounded guard
+        // backs away while visibly eating a golden apple, then returns to combat.
+        if (!guard.healUsed && entity.getHealth() <= 10.0D) {
+            if (!guard.healing) {
+                guard.healing = true;
+                guard.healFinishAt = now + 1600L;
+                EntityEquipment equipment = entity.getEquipment();
+                if (equipment != null) {
+                    equipment.setItemInMainHand(new ItemStack(Material.GOLDEN_APPLE));
+                }
+                entity.getWorld().playSound(entity.getLocation(),
+                        Sound.ENTITY_GENERIC_EAT, 0.75F, 1.0F);
+            }
+
+            Player threat = player;
+            if (!validTarget(threat, site, entity, 75.0D)) {
+                threat = nearestTarget(entity, site);
+            }
+
+            if (now < guard.healFinishAt) {
+                if (threat != null) {
+                    Vector away = here.toVector()
+                            .subtract(threat.getLocation().toVector());
+                    if (Math.hypot(away.getX(), away.getZ()) < 0.1D) {
+                        away = new Vector(1.0D, 0.0D, 0.0D);
+                    }
+                    face(entity, away);
+                    moveToward(guard, away, 0.30D);
+                } else {
+                    stop(entity);
+                }
+                return;
+            }
+
+            guard.healing = false;
+            guard.healUsed = true;
+            entity.setHealth(Math.min(entity.getMaxHealth(),
+                    entity.getHealth() + 8.0D));
+            entity.setAbsorptionAmount(Math.max(entity.getAbsorptionAmount(), 4.0D));
+            EntityEquipment equipment = entity.getEquipment();
+            if (equipment != null) {
+                equipment.setItemInMainHand(new ItemStack(Material.DIAMOND_SWORD));
+            }
+            entity.getWorld().playSound(entity.getLocation(),
+                    Sound.ENTITY_PLAYER_BURP, 0.65F, 1.15F);
+        }
         if (!validTarget(player, site, entity, 75.0D)) {
             guard.target = null;
             player = null;
@@ -308,6 +359,7 @@ public final class GasStationGuardManager implements Listener {
                 if (now >= guard.nextAttackAt && entity.hasLineOfSight(player)) {
                     guard.nextAttackAt = now + 900L;
                     player.damage(4.0D, entity);
+                    applyNaturalKnockback(player, entity);
                 }
             } else {
                 moveToward(guard, delta, 0.27D);
@@ -412,6 +464,23 @@ public final class GasStationGuardManager implements Listener {
     private void stop(Mannequin entity) {
         Vector velocity = entity.getVelocity();
         entity.setVelocity(new Vector(0.0D, velocity.getY(), 0.0D));
+    }
+
+    private void applyNaturalKnockback(Player player, Mannequin guard) {
+        Vector away = player.getLocation().toVector()
+                .subtract(guard.getLocation().toVector());
+        away.setY(0.0D);
+        if (away.lengthSquared() < 0.0001D) {
+            away = player.getLocation().getDirection().multiply(-1.0D);
+            away.setY(0.0D);
+        }
+        if (away.lengthSquared() > 0.0001D) {
+            away.normalize().multiply(0.32D);
+        }
+        // Replace the mannequin's odd physics impulse with a small, predictable
+        // vanilla-like melee bump instead of stacking another knockback.
+        away.setY(player.isOnGround() ? 0.24D : Math.max(0.0D, player.getVelocity().getY()));
+        player.setVelocity(away);
     }
 
     private int stationFloorY(World world) {
@@ -520,17 +589,22 @@ public final class GasStationGuardManager implements Listener {
                             "gas-station.guards.respawn-seconds", 180)));
         }
 
-        UUID savedKiller = lastAttacker.remove(event.getEntity().getUniqueId());
-        Player killer = event.getEntity().getKiller();
-        if (killer == null && savedKiller != null) killer = Bukkit.getPlayer(savedKiller);
-        if (killer != null && killer.isOnline()) {
-            ItemStack reward = new ItemStack(Material.GOLDEN_APPLE);
-            for (ItemStack overflow : killer.getInventory().addItem(reward).values()) {
-                killer.getWorld().dropItemNaturally(killer.getLocation(), overflow);
+        lastAttacker.remove(event.getEntity().getUniqueId());
+
+        // Reward is real loot now: it drops from the guard's body instead of
+        // being silently inserted into the killer's inventory.
+        event.getDrops().add(new ItemStack(Material.GOLDEN_APPLE));
+    }
+
+    public int activeGuards() {
+        int alive = 0;
+        for (Guard guard : guards.values()) {
+            if (guard != null && guard.mannequin.isValid()
+                    && !guard.mannequin.isDead()) {
+                alive++;
             }
-            killer.sendMessage(ChatColor.GREEN
-                    + "Pokonales ochroniarza Stacji Benzynowej! +1 Golden Apple");
         }
+        return alive;
     }
 
     /**
