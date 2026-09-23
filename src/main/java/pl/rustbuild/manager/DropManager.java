@@ -337,7 +337,7 @@ public final class DropManager implements Listener, CommandExecutor {
             p.sendMessage(ChatColor.YELLOW + "/ranking reset " + ChatColor.GRAY + "- reset statystyk za 64 emeraldy");
             p.sendMessage(ChatColor.YELLOW + "/szafy " + ChatColor.GRAY + "- lista Szaf, do ktorych masz autoryzacje");
             p.sendMessage(ChatColor.YELLOW + "/waypoint " + ChatColor.GRAY + "- ustawienia waypointow");
-            p.sendMessage(ChatColor.YELLOW + "/ochrona " + ChatColor.GRAY + "- status / wczesniejsze wylaczenie ochrony nowego gracza");
+            p.sendMessage(ChatColor.YELLOW + "/ochrona " + ChatColor.GRAY + "- ochrona nowego gracza (30 min) / wczesniejsze wylaczenie");
             p.sendMessage(ChatColor.YELLOW + "/msg <nick> <tekst> " + ChatColor.GRAY + "- prywatna wiadomosc");
             p.sendMessage(ChatColor.YELLOW + "/r <tekst> " + ChatColor.GRAY + "- odpowiedz na ostatnie /msg");
             p.sendMessage(ChatColor.YELLOW + "/escape " + ChatColor.GRAY + "- ucieczka po 30 s bez ruchu (60 s cooldown)");
