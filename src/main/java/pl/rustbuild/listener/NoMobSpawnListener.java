@@ -29,6 +29,9 @@ public final class NoMobSpawnListener implements Listener {
         if (plugin.safeZoneTrader() != null
                 && (plugin.safeZoneTrader().isVendor(event.getEntity())
                 || plugin.safeZoneTrader().isVendorSpawn(event.getEntity()))) return;
+        if (plugin.pickaxeUpgrader() != null
+                && (plugin.pickaxeUpgrader().isVendor(event.getEntity())
+                || plugin.pickaxeUpgrader().isVendorSpawn(event.getEntity()))) return;
         event.setCancelled(true);
     }
 
@@ -39,6 +42,7 @@ public final class NoMobSpawnListener implements Listener {
                 if (entity instanceof Player) continue;
                 if (entity instanceof ArmorStand || entity instanceof Mannequin) continue;
                 if (plugin.safeZoneTrader() != null && plugin.safeZoneTrader().isVendor(entity)) continue;
+                if (plugin.pickaxeUpgrader() != null && plugin.pickaxeUpgrader().isVendor(entity)) continue;
                 entity.remove();
             }
         }
