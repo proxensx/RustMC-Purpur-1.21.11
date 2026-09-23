@@ -204,6 +204,7 @@ public final class Placer {
                         st,
                         eye,
                         dir,
+                        hit,
                         hitDist);
 
         if (pl == null) {
@@ -760,6 +761,7 @@ public final class Placer {
             PlayerState st,
             Location eye,
             Vector dir,
+            Hit hit,
             double hitDist) {
 
         PieceType t =
@@ -784,6 +786,9 @@ public final class Placer {
          */
         boolean bestIsValid =
                 false;
+
+        Structure directlyHitStructure =
+                hit == null ? null : bm.getAt(hit.block);
 
         for (Structure s :
                 bm.near(
@@ -857,6 +862,21 @@ public final class Placer {
                                     mid[1],
                                     hitDist + 4.0D
                             );
+
+                    /*
+                     * Jesli ray faktycznie trafil sciane/doorway przy tym
+                     * fundamencie, to TA krawedz ma absolutny priorytet.
+                     * Rozwiazuje przypadek wejscia ze screena, gdzie sasiedni
+                     * socket byl minimalnie blizej geometrycznie i wygrywal.
+                     */
+                    if (directlyHitStructure != null
+                            && directlyHitStructure.type.isWallLike()
+                            && directlyHitStructure.y == s.y
+                            && directlyHitStructure.edgeKey != null
+                            && directlyHitStructure.edgeKey.equals(
+                                    foundationEdgeKey(s.x, s.y, s.z, edge))) {
+                        d = 0.01D;
+                    }
 
                     if (d < SOCKET_TOL + 1.5D) {
                         validate(p, candidate);
@@ -1260,6 +1280,24 @@ public final class Placer {
     // KOLIZJE
     // =========================================================
 
+    private static String foundationEdgeKey(
+            int x,
+            int y,
+            int z,
+            int edge) {
+
+        switch (edge & 3) {
+            case 0:
+                return "H:" + x + ":" + y + ":" + z;
+            case 1:
+                return "V:" + (x + PieceType.STEP) + ":" + y + ":" + z;
+            case 2:
+                return "H:" + x + ":" + y + ":" + (z + PieceType.STEP);
+            default:
+                return "V:" + x + ":" + y + ":" + z;
+        }
+    }
+
     static boolean canShare(
             Placement pl,
             Structure o) {
@@ -1292,24 +1330,13 @@ public final class Placer {
                 && o.y == pl.y
                 && o.edgeKey != null) {
 
-            String attachmentEdge;
-
-            switch (pl.rot & 3) {
-                case 0:
-                    attachmentEdge = "H:" + pl.x + ":" + pl.y + ":" + pl.z;
-                    break;
-                case 1:
-                    attachmentEdge = "V:" + (pl.x + PieceType.STEP)
-                            + ":" + pl.y + ":" + pl.z;
-                    break;
-                case 2:
-                    attachmentEdge = "H:" + pl.x + ":" + pl.y
-                            + ":" + (pl.z + PieceType.STEP);
-                    break;
-                default:
-                    attachmentEdge = "V:" + pl.x + ":" + pl.y + ":" + pl.z;
-                    break;
-            }
+            String attachmentEdge =
+                    foundationEdgeKey(
+                            pl.x,
+                            pl.y,
+                            pl.z,
+                            pl.rot
+                    );
 
             if (attachmentEdge.equals(o.edgeKey)) {
                 return true;
