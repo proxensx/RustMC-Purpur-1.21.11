@@ -34,6 +34,7 @@ public final class DropManager implements Listener, CommandExecutor {
     public static final String MAIN_TITLE = ChatColor.GOLD + "Drop " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Kategorie";
     public static final String ROCK_TITLE = ChatColor.GOLD + "Drop " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Skalka";
     public static final String TREE_TITLE = ChatColor.GOLD + "Drop " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Drzewo";
+    public static final String STATION_TITLE = ChatColor.GOLD + "Drop " + ChatColor.DARK_GRAY + "» " + ChatColor.RED + "Stacja Benzynowa";
 
     private static final String ACTIONBAR_MESSAGES_KEY = "__ACTIONBAR_MESSAGES__";
 
@@ -88,14 +89,20 @@ public final class DropManager implements Listener, CommandExecutor {
     }
 
     public void openMain(Player p) {
-        Inventory inv = Bukkit.createInventory(null, 27, MAIN_TITLE);
+        Inventory inv = Bukkit.createInventory(null, 54, MAIN_TITLE);
         fill(inv);
-        inv.setItem(11, item(Material.STONE, ChatColor.YELLOW + "Skalka", Arrays.asList(ChatColor.GRAY + "Kliknij, aby ustawic drop ze skalek")));
-        inv.setItem(15, item(Material.OAK_LOG, (short) 0, ChatColor.YELLOW + "Drzewo", Arrays.asList(ChatColor.GRAY + "Kliknij, aby ustawic drop z drzew")));
+        inv.setItem(4, item(Material.COMPASS, ChatColor.GOLD + "DROP RUSTMC",
+                Arrays.asList(ChatColor.GRAY + "Wybierz kategorie dropu ponizej.")));
+        inv.setItem(20, item(Material.STONE, ChatColor.YELLOW + "Skalka", Arrays.asList(ChatColor.GRAY + "Kliknij, aby ustawic drop ze skalek")));
+        inv.setItem(24, item(Material.OAK_LOG, (short) 0, ChatColor.YELLOW + "Drzewo", Arrays.asList(ChatColor.GRAY + "Kliknij, aby ustawic drop z drzew")));
+        inv.setItem(22, item(Material.BARREL, ChatColor.RED + "STACJA BENZYNOWA",
+                Arrays.asList(ChatColor.GRAY + "4 barylki na caly monument.",
+                        ChatColor.GRAY + "Pokaz szanse i ilosci itemow.",
+                        ChatColor.YELLOW + "Tego dropu nie mozna wylaczac.")));
 
         boolean messages = actionbarMessagesEnabled(p);
         inv.setItem(
-                22,
+                49,
                 item(
                         messages ? Material.LIME_DYE : Material.GRAY_DYE,
                         (messages ? ChatColor.GREEN : ChatColor.RED) + "Wiadomosci o dropie",
@@ -113,6 +120,61 @@ public final class DropManager implements Listener, CommandExecutor {
         );
 
         p.openInventory(inv);
+    }
+
+    private void openStation(Player player) {
+        Inventory inv = Bukkit.createInventory(null, 54, STATION_TITLE);
+        fill(inv);
+        int available = plugin.gasStation() == null ? 0 : plugin.gasStation().availableChests();
+        int minRolls = Math.max(1, plugin.getConfig().getInt("gas-station.loot-rolls-min", 2));
+        int maxRolls = Math.max(minRolls, plugin.getConfig().getInt("gas-station.loot-rolls-max", 4));
+
+        inv.setItem(4, item(Material.BARREL,
+                ChatColor.GOLD + "STACJA BENZYNOWA " + ChatColor.GRAY + "• "
+                        + ChatColor.YELLOW + available + "/4",
+                Arrays.asList(
+                        ChatColor.GRAY + "Losowania na barylke: "
+                                + ChatColor.WHITE + minRolls + "-" + maxRolls,
+                        ChatColor.GRAY + "Cooldown kazdej barylki: "
+                                + ChatColor.WHITE + "2 godziny",
+                        ChatColor.YELLOW + "Lista informacyjna - bez przelaczania."
+                )));
+
+        List<Map<?, ?>> entries = plugin.getConfig().getMapList("gas-station.temporary-loot");
+        int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25};
+        for (int i = 0; i < entries.size() && i < slots.length; i++) {
+            Map<?, ?> entry = entries.get(i);
+            Object raw = entry.get("material");
+            if (raw == null) continue;
+            Material material = Material.matchMaterial(String.valueOf(raw));
+            if (material == null || !material.isItem()) continue;
+            double chance = entry.get("chance") instanceof Number n ? n.doubleValue() : 1.0D;
+            int min = entry.get("min") instanceof Number n ? n.intValue() : 1;
+            int max = entry.get("max") instanceof Number n ? n.intValue() : min;
+            inv.setItem(slots[i], item(material,
+                    ChatColor.AQUA + material.name().replace('_', ' '),
+                    Arrays.asList(
+                            ChatColor.GRAY + "Szansa na losowanie: "
+                                    + ChatColor.YELLOW + formatChance(chance),
+                            ChatColor.GRAY + "Ilosc: "
+                                    + ChatColor.WHITE + min + "-" + max,
+                            ChatColor.DARK_GRAY + "Kazde losowanie jest niezalezne."
+                    )));
+        }
+
+        double four = plugin.getConfig().getDouble("gas-station.shards-four-chance", 0.06D);
+        double two = plugin.getConfig().getDouble("gas-station.shards-two-chance", 0.20D);
+        inv.setItem(30, item(Material.ECHO_SHARD, ChatColor.LIGHT_PURPLE + "ODLAMEK x2",
+                Arrays.asList(ChatColor.GRAY + "Szansa na dodatkowy drop: "
+                        + ChatColor.YELLOW + formatChance(two),
+                        ChatColor.DARK_GRAY + "Tylko jedno bonusowe losowanie.")));
+        inv.setItem(32, item(Material.ECHO_SHARD, ChatColor.LIGHT_PURPLE + "ODLAMEK x4",
+                Arrays.asList(ChatColor.GRAY + "Szansa na dodatkowy drop: "
+                        + ChatColor.YELLOW + formatChance(four),
+                        ChatColor.DARK_GRAY + "Wynik x4 ma pierwszenstwo przed x2.")));
+        inv.setItem(49, item(Material.ARROW, ChatColor.RED + "Powrot",
+                Arrays.asList(ChatColor.GRAY + "Wroc do kategorii dropu.")));
+        player.openInventory(inv);
     }
 
     private void openRock(Player p) {
@@ -170,19 +232,27 @@ public final class DropManager implements Listener, CommandExecutor {
         if (!(e.getWhoClicked() instanceof Player)) return;
         Player p = (Player) e.getWhoClicked();
         String title = e.getView().getTitle();
-        if (!MAIN_TITLE.equals(title) && !ROCK_TITLE.equals(title) && !TREE_TITLE.equals(title)) return;
+        if (!MAIN_TITLE.equals(title) && !ROCK_TITLE.equals(title)
+                && !TREE_TITLE.equals(title) && !STATION_TITLE.equals(title)) return;
         e.setCancelled(true);
         if (e.getRawSlot() < 0 || e.getRawSlot() >= e.getInventory().getSize()) return;
 
         if (MAIN_TITLE.equals(title)) {
-            if (e.getRawSlot() == 11) {
+            if (e.getRawSlot() == 20) {
                 openRock(p);
-            } else if (e.getRawSlot() == 15) {
+            } else if (e.getRawSlot() == 24) {
                 openTree(p);
             } else if (e.getRawSlot() == 22) {
+                openStation(p);
+            } else if (e.getRawSlot() == 49) {
                 toggleActionbarMessages(p);
                 openMain(p);
             }
+            return;
+        }
+
+        if (STATION_TITLE.equals(title)) {
+            if (e.getRawSlot() == 49) openMain(p);
             return;
         }
 
