@@ -108,12 +108,12 @@ public final class PickaxeUpgradeManager implements Listener {
 
         ItemMeta meta = item.getItemMeta();
         meta.displayName(
-                Text.mini("<gradient:#c084fc:#22d3ee><bold>ODLAMEK</bold></gradient>")
+                Text.nonItalicMini("<gradient:#c084fc:#22d3ee><bold>ODLAMEK</bold></gradient>")
         );
 
         List<Component> lore = new ArrayList<Component>();
-        lore.add(Text.mini("<gray>Waluta ulepszania Magicznego Kilofa.</gray>"));
-        lore.add(Text.mini("<dark_gray>Uzywany u Ulepszacza Kilofow w Safe Zone.</dark_gray>"));
+        lore.add(Text.nonItalicMini("<gray>Waluta ulepszania Magicznego Kilofa.</gray>"));
+        lore.add(Text.nonItalicMini("<dark_gray>Uzywany u Ulepszacza Kilofow w Safe Zone.</dark_gray>"));
         meta.lore(lore);
 
         meta.getPersistentDataContainer().set(
@@ -194,7 +194,7 @@ public final class PickaxeUpgradeManager implements Listener {
             villager.setRemoveWhenFarAway(false);
             villager.setPersistent(true);
             villager.customName(
-                    Text.mini("<gradient:#c084fc:#22d3ee><bold>ULEPSZACZ KILOFOW</bold></gradient>")
+                    Text.nonItalicMini("<gradient:#c084fc:#22d3ee><bold>ULEPSZACZ KILOFOW</bold></gradient>")
             );
             villager.setCustomNameVisible(false);
         });
@@ -215,7 +215,7 @@ public final class PickaxeUpgradeManager implements Listener {
                     display.setShadowed(true);
                     display.setDefaultBackground(false);
                     display.text(
-                            Text.mini(
+                            Text.nonItalicMini(
                                     "<gradient:#c084fc:#22d3ee><bold>ULEPSZACZ KILOFOW</bold></gradient>\n"
                                             + "<light_purple>ODLAMKI</light_purple> <dark_gray>•</dark_gray> "
                                             + "<aqua>MAGICZNY KILOF</aqua>\n"
@@ -721,11 +721,11 @@ public final class PickaxeUpgradeManager implements Listener {
 
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(Text.mini(name));
+        meta.displayName(Text.nonItalicMini(name));
 
         if (loreLines.length > 0) {
             List<Component> lore = new ArrayList<Component>();
-            for (String line : loreLines) lore.add(Text.mini(line));
+            for (String line : loreLines) lore.add(Text.nonItalicMini(line));
             meta.lore(lore);
         }
 
