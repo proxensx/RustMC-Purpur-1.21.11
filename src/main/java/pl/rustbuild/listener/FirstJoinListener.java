@@ -47,7 +47,7 @@ public final class FirstJoinListener implements Listener {
             player.sendMessage(Text.mini(
                     "<gradient:#f97316:#facc15><bold>Witamy na RustMC!</bold></gradient> "
                             + "<yellow>Otrzymales itemy startowe, <gold>Speed II</gold> na 5 minut "
-                            + "i <green>ochrone nowego gracza</green>.</yellow>"));
+                            + "i <green>30 minut ochrony nowego gracza</green>.</yellow>"));
 
             // Vanilla przy pierwszym wejściu wrzuciloby gracza przy world spawn,
             // czyli w okolice 0/0. My losujemy bezpieczny punkt poza Outpostem.
