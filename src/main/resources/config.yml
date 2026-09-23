@@ -215,3 +215,43 @@ safe-zone-upgrader:
   # Przetop: LVL1=8, potem +4 za kazdy kolejny poziom (LVL6=28).
   smelt-base-shards: 8
   smelt-per-level: 4
+
+# ==================================================
+# STACJA BENZYNOWA / JEDNA NA CALY SWIAT
+# ==================================================
+gas-station:
+  # Ten sam swiat, na ktorym RustWorldGen v2.7.0 tworzy stacje.
+  world: world
+
+  # Kazda z czterech skrzynek ma niezalezny cooldown 2 godziny.
+  chest-cooldown-seconds: 7200
+
+  # Tymczasowy drop - zmienimy pod docelowa ekonomie RustMC.
+  # Ilosc losowan przy pierwszym otwarciu skrzynki po cooldownie.
+  loot-rolls-min: 2
+  loot-rolls-max: 4
+  temporary-loot:
+    - material: SCRAP
+      min: 1
+      max: 1
+      chance: 0.0
+    - material: IRON_INGOT
+      min: 2
+      max: 8
+      chance: 1.0
+    - material: COAL
+      min: 4
+      max: 12
+      chance: 1.0
+    - material: REDSTONE
+      min: 2
+      max: 9
+      chance: 0.65
+    - material: EMERALD
+      min: 1
+      max: 2
+      chance: 0.30
+    - material: DIAMOND
+      min: 1
+      max: 1
+      chance: 0.08
