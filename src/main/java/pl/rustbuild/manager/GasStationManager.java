@@ -175,7 +175,7 @@ public final class GasStationManager implements Listener {
                         (seconds % 3600L) / 60L, seconds % 60L) + "</yellow>";
             }
             display.text(Text.nonItalicMini(
-                    "<gold><bold>BECZKA</bold></gold>\\n" + detail));
+                    "<gold><bold>BECZKA</bold></gold>\n" + detail));
         }
     }
 
