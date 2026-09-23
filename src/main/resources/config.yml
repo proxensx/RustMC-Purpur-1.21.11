@@ -196,11 +196,11 @@ safe-zone-trader:
 # ULEPSZACZ MAGICZNEGO KILOFA
 # ==================================================
 safe-zone-upgrader:
-  # Drugi villager po przeciwnej stronie marketu Safe Zone.
+  # Drugi villager ma osobny warsztat po przeciwnej stronie Safe Zone.
   world: world
   x: -24
   y: -1
-  z: 10
+  z: -8
   # Jedna proba: 20 ODLAMKOW, 16% szansy. Kilof nigdy nie przepada.
   shard-cost: 20
   chance: 0.16
