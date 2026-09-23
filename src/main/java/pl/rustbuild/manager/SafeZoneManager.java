@@ -37,6 +37,7 @@ import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -569,6 +570,30 @@ public final class SafeZoneManager implements Listener {
                 () -> {
                     if (player.isOnline()) syncVisualBorder(player);
                 }
+        );
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void blockCombatTeleport(PlayerTeleportEvent event) {
+        if (event.getTo() == null) return;
+
+        Player player = event.getPlayer();
+        if (plugin.combat() == null || !plugin.combat().isTagged(player)) return;
+        if (isInside(event.getFrom()) || !isInside(event.getTo())) return;
+
+        event.setCancelled(true);
+        clearBorderTransitionState(player);
+
+        long remaining = plugin.combat().remainingMillis(player);
+        int seconds = Math.max(
+                1,
+                (int) Math.ceil(remaining / 1000.0D)
+        );
+
+        player.sendMessage(
+                ChatColor.RED + "Nie mozesz teleportowac sie do Safe Zone podczas walki. "
+                        + ChatColor.GRAY + "Pozostalo: "
+                        + ChatColor.WHITE + seconds + " s"
         );
     }
 
