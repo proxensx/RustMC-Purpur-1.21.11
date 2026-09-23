@@ -154,6 +154,7 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
         if (plugin.sleepers() != null && plugin.sleepers().consumeJoinDeath(victim.getUniqueId())) {
             e.setDeathMessage(null);
             attackers.remove(victim.getUniqueId());
+            guardHits.remove(victim.getUniqueId());
             save();
             refreshTab();
             return;
@@ -177,6 +178,7 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
             );
 
             attackers.remove(victim.getUniqueId());
+            guardHits.remove(victim.getUniqueId());
             save();
             refreshTab();
             return;
@@ -184,8 +186,10 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
 
         Player killer = victim.getKiller();
         Long lastGuardHit = guardHits.remove(victim.getUniqueId());
-        if (killer == null && lastGuardHit != null
-                && System.currentTimeMillis() - lastGuardHit <= GUARD_DEATH_WINDOW) {
+        long latestPlayerHit = latestAttackerHit(victim.getUniqueId());
+        if (lastGuardHit != null
+                && System.currentTimeMillis() - lastGuardHit <= GUARD_DEATH_WINDOW
+                && lastGuardHit >= latestPlayerHit) {
             int oldRating = vs.rating;
             vs.rating = Math.max(0, vs.rating - 16);
             int lost = oldRating - vs.rating;
@@ -275,6 +279,17 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
         attackers.remove(victimId);
         save();
         refreshTab();
+    }
+
+    private long latestAttackerHit(UUID victimId) {
+        Map<UUID, Long> map = attackers.get(victimId);
+        if (map == null || map.isEmpty()) return -1L;
+
+        long latest = -1L;
+        for (Long timestamp : map.values()) {
+            if (timestamp != null && timestamp > latest) latest = timestamp;
+        }
+        return latest;
     }
 
     private Player findAssist(Player victim, Player killer) {
