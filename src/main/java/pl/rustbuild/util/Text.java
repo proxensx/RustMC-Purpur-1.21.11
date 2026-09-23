@@ -1,6 +1,7 @@
 package pl.rustbuild.util;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -16,6 +17,15 @@ public final class Text {
 
     public static Component mini(String input) {
         return MINI.deserialize(input == null ? "" : input);
+    }
+
+    /**
+     * Minecraft renders custom item display names/lore italic by default.
+     * Explicitly disabling italics at the Adventure root keeps all MiniMessage
+     * colors/gradients while making trader and upgrader tooltips upright.
+     */
+    public static Component nonItalicMini(String input) {
+        return mini(input).decoration(TextDecoration.ITALIC, false);
     }
 
     public static Component legacy(String input) {
