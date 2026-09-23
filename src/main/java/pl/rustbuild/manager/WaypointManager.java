@@ -91,6 +91,7 @@ public final class WaypointManager implements Listener, CommandExecutor {
             new HashMap<UUID, Preferences>();
 
     private BukkitTask task;
+    private int sweepTicks;
     private Location cachedSafeTarget;
 
     public WaypointManager(RustBuildPlugin plugin) {
@@ -363,6 +364,14 @@ public final class WaypointManager implements Listener, CommandExecutor {
         cleanupOffline(gasStationDisplays, online);
 
         cupboardTargets.keySet().retainAll(online);
+
+        // Cleanup runs only every ~10 seconds, not on every waypoint tick.
+        // Remove old/duplicated displays that are not the one tracked for
+        // their owner and type (e.g. from chunk unload or a /reload race).
+        if (++sweepTicks >= 100) {
+            sweepTicks = 0;
+            purgeUntrackedWaypointDisplays();
+        }
     }
 
     // ---------------------------------------------------------------- Safe Zone
@@ -579,7 +588,7 @@ public final class WaypointManager implements Listener, CommandExecutor {
         double realDistance = toTarget.length();
 
         if (realDistance < 0.001D) {
-            hideDisplay(player, displays.get(id));
+            removeDisplay(displays.remove(id));
             return;
         }
 
@@ -590,7 +599,7 @@ public final class WaypointManager implements Listener, CommandExecutor {
 
         // Nie patrzysz w strone celu = waypoint znika, zamiast wisiec po bokach ekranu.
         if (look.dot(direction) < VISIBLE_DOT) {
-            hideDisplay(player, displays.get(id));
+            removeDisplay(displays.remove(id));
             return;
         }
 
@@ -631,7 +640,8 @@ public final class WaypointManager implements Listener, CommandExecutor {
 
         if (current != null
                 && current.isValid()
-                && current.getWorld() == player.getWorld()) {
+                && current.getWorld() == player.getWorld()
+                && current.getLocation().distanceSquared(spawn) <= 48.0D * 48.0D) {
             return current;
         }
 
@@ -687,8 +697,10 @@ public final class WaypointManager implements Listener, CommandExecutor {
                     display.setDisplayWidth(0.0F);
                     display.setDisplayHeight(0.0F);
 
-                    display.setTeleportDuration(2);
-                    display.setInterpolationDuration(2);
+                    // Interpolated entity teleports used to leave ghost markers
+                    // on the old position while the next display was spawning.
+                    display.setTeleportDuration(0);
+                    display.setInterpolationDuration(0);
                 }
         );
 
@@ -698,9 +710,33 @@ public final class WaypointManager implements Listener, CommandExecutor {
         return created;
     }
 
-    private void hideDisplay(Player player, TextDisplay display) {
-        if (display != null && display.isValid()) {
-            player.hideEntity(plugin, display);
+    private void purgeUntrackedWaypointDisplays() {
+        for (World world : Bukkit.getWorlds()) {
+            for (TextDisplay display : world.getEntitiesByClass(TextDisplay.class)) {
+                if (!isTaggedWaypoint(display)) continue;
+
+                String rawOwner = display.getPersistentDataContainer().get(
+                        waypointOwnerKey, PersistentDataType.STRING);
+                String type = display.getPersistentDataContainer().get(
+                        waypointTypeKey, PersistentDataType.STRING);
+
+                UUID owner;
+                try {
+                    owner = UUID.fromString(rawOwner);
+                } catch (Exception ignored) {
+                    display.remove();
+                    continue;
+                }
+
+                Map<UUID, TextDisplay> expectedMap =
+                        "safe".equals(type) ? safeDisplays
+                                : "cupboard".equals(type) ? cupboardDisplays
+                                : "gas-station".equals(type) ? gasStationDisplays : null;
+
+                if (expectedMap == null || expectedMap.get(owner) != display) {
+                    display.remove();
+                }
+            }
         }
     }
 
