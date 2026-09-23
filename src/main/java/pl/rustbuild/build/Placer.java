@@ -1308,13 +1308,14 @@ public final class Placer {
          * To naprawia czerwony preview przy zabudowanej krawedzi bazy.
          */
         if (pl.type == PieceType.FOUNDATION_STAIRS
-                && o.type.isGround()
-                && pl.y == o.y) {
-            int dx = Math.abs(pl.x - o.x);
-            int dz = Math.abs(pl.z - o.z);
-            if (dx <= PieceType.STEP && dz <= PieceType.STEP) {
-                return true;
-            }
+                && o.type == PieceType.FOUNDATION
+                && pl.y == o.y
+                && pl.x == o.x
+                && pl.z == o.z) {
+            // Tylko fundament, do ktorego schody sa faktycznie przypiete.
+            // Sasiedni fundament po stronie wyjscia NIE moze byc ignorowany,
+            // bo wtedy schody da sie wcisnac do srodka siatki fundamentow.
+            return true;
         }
 
         /*
@@ -1514,6 +1515,19 @@ public final class Placer {
                     "Schody fundamentowe mozna postawic tylko przy fundamencie."
             );
 
+            return;
+        }
+
+        // =====================================================
+        // SCHODY FUNDAMENTOWE TYLKO NA ZEWN. KRAWEDZI
+        // =====================================================
+
+        if (t == PieceType.FOUNDATION_STAIRS
+                && hasFoundationOutsideStairEdge(pl)) {
+
+            pl.fail(
+                    "Schody fundamentowe mozna stawiac tylko na zewnetrznej krawedzi fundamentu."
+            );
             return;
         }
 
@@ -1861,6 +1875,53 @@ public final class Placer {
     // =========================================================
     // SCHODY -> FUNDAMENT
     // =========================================================
+
+    /**
+     * Sprawdza pole bezposrednio PO ZEWN. stronie wybranej krawedzi.
+     * STEP=4 to odstep anchorow sasiednich fundamentow 5x5.
+     * Jezeli stoi tam kolejny fundament, ta krawedz jest wewnetrzna
+     * i Foundation Stairs nie maja prawa sie tam pojawic.
+     */
+    private boolean hasFoundationOutsideStairEdge(Placement pl) {
+        if (pl == null || pl.type != PieceType.FOUNDATION_STAIRS) {
+            return false;
+        }
+
+        int targetX = pl.x;
+        int targetZ = pl.z;
+
+        switch (pl.rot & 3) {
+            case 0:
+                targetZ -= PieceType.STEP;
+                break;
+            case 1:
+                targetX += PieceType.STEP;
+                break;
+            case 2:
+                targetZ += PieceType.STEP;
+                break;
+            default:
+                targetX -= PieceType.STEP;
+                break;
+        }
+
+        for (Structure structure : bm.near(
+                pl.world,
+                targetX + PieceType.SIZE / 2.0D,
+                targetZ + PieceType.SIZE / 2.0D,
+                PieceType.SIZE + 1.0D)) {
+
+            if (structure.type != PieceType.FOUNDATION) continue;
+            if (structure.y != pl.y) continue;
+
+            if (structure.x == targetX
+                    && structure.z == targetZ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private boolean hasMatchingFoundation(
             String world,
