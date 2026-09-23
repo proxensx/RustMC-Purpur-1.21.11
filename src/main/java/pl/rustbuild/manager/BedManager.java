@@ -30,10 +30,16 @@ public final class BedManager implements Listener {
     private final RustBuildPlugin plugin;
     private final File file;
     private final Map<UUID, Location> beds = new HashMap<UUID, Location>();
+    private final Map<UUID, Long> bedRespawnCooldownUntil = new HashMap<UUID, Long>();
+    private final long bedRespawnCooldownMillis;
 
     public BedManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
         this.file = new File(plugin.getDataFolder(), "beds.yml");
+        this.bedRespawnCooldownMillis = Math.max(
+                0L,
+                plugin.getConfig().getLong("beds.respawn-cooldown-seconds", 90L)
+        ) * 1000L;
         load();
     }
 
@@ -129,6 +135,38 @@ public final class BedManager implements Listener {
         return null;
     }
 
+    /** Ile jeszcze zostalo cooldownu na odrodzenie przy lozku. */
+    public long bedRespawnCooldownRemainingMillis(Player player) {
+        if (player == null) return 0L;
+
+        Long until = bedRespawnCooldownUntil.get(player.getUniqueId());
+        if (until == null) return 0L;
+
+        long remaining = until.longValue() - System.currentTimeMillis();
+        if (remaining <= 0L) {
+            bedRespawnCooldownUntil.remove(player.getUniqueId());
+            return 0L;
+        }
+
+        return remaining;
+    }
+
+    public boolean canRespawnAtBed(Player player) {
+        return activeBedSpawn(player) != null
+                && bedRespawnCooldownRemainingMillis(player) <= 0L;
+    }
+
+    /** Start cooldownu dopiero po faktycznym wyborze respawnu w lozku. */
+    public void markBedRespawnUsed(Player player) {
+        if (player == null || bedRespawnCooldownMillis <= 0L) return;
+
+        bedRespawnCooldownUntil.put(
+                player.getUniqueId(),
+                System.currentTimeMillis() + bedRespawnCooldownMillis
+        );
+        save();
+    }
+
     private boolean bedStillExists(Location loc) {
         if (isBed(loc.getBlock().getType())) return true;
         for (int dx=-1; dx<=1; dx++) for (int dz=-1; dz<=1; dz++)
@@ -154,11 +192,25 @@ public final class BedManager implements Listener {
     public void save() {
         try {
             YamlConfiguration y = new YamlConfiguration();
-            for (Map.Entry<UUID,Location> en : beds.entrySet()) {
-                Location l = en.getValue(); if (l == null || l.getWorld() == null) continue;
-                String p = en.getKey().toString();
-                y.set(p + ".world", l.getWorld().getName());
-                y.set(p + ".x", l.getBlockX()); y.set(p + ".y", l.getBlockY()); y.set(p + ".z", l.getBlockZ());
+            Set<UUID> ids = new HashSet<UUID>();
+            ids.addAll(beds.keySet());
+            ids.addAll(bedRespawnCooldownUntil.keySet());
+
+            for (UUID id : ids) {
+                String p = id.toString();
+                Location l = beds.get(id);
+
+                if (l != null && l.getWorld() != null) {
+                    y.set(p + ".world", l.getWorld().getName());
+                    y.set(p + ".x", l.getBlockX());
+                    y.set(p + ".y", l.getBlockY());
+                    y.set(p + ".z", l.getBlockZ());
+                }
+
+                Long cooldown = bedRespawnCooldownUntil.get(id);
+                if (cooldown != null && cooldown.longValue() > System.currentTimeMillis()) {
+                    y.set(p + ".cooldown-until", cooldown.longValue());
+                }
             }
             y.save(file);
         } catch (Exception ex) { plugin.getLogger().warning("Nie mozna zapisac beds.yml: " + ex.getMessage()); }
@@ -169,8 +221,26 @@ public final class BedManager implements Listener {
         YamlConfiguration y = YamlConfiguration.loadConfiguration(file);
         for (String key : y.getKeys(false)) {
             try {
-                UUID id = UUID.fromString(key); World w = plugin.getServer().getWorld(y.getString(key + ".world"));
-                if (w != null) beds.put(id, new Location(w, y.getInt(key+".x"), y.getInt(key+".y"), y.getInt(key+".z")));
+                UUID id = UUID.fromString(key);
+
+                String worldName = y.getString(key + ".world");
+                World w = worldName == null ? null : plugin.getServer().getWorld(worldName);
+                if (w != null) {
+                    beds.put(
+                            id,
+                            new Location(
+                                    w,
+                                    y.getInt(key + ".x"),
+                                    y.getInt(key + ".y"),
+                                    y.getInt(key + ".z")
+                            )
+                    );
+                }
+
+                long cooldown = y.getLong(key + ".cooldown-until", 0L);
+                if (cooldown > System.currentTimeMillis()) {
+                    bedRespawnCooldownUntil.put(id, cooldown);
+                }
             } catch (Exception ignored) {}
         }
     }
