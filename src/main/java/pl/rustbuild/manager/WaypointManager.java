@@ -84,6 +84,9 @@ public final class WaypointManager implements Listener, CommandExecutor {
     private final Map<UUID, TextDisplay> cupboardDisplays =
             new HashMap<UUID, TextDisplay>();
 
+    private final Map<UUID, TextDisplay> gasStationDisplays =
+            new HashMap<UUID, TextDisplay>();
+
     private final Map<UUID, Preferences> preferences =
             new HashMap<UUID, Preferences>();
 
@@ -126,6 +129,10 @@ public final class WaypointManager implements Listener, CommandExecutor {
 
     public boolean isCupboardsEnabled(Player player) {
         return prefs(player).cupboards;
+    }
+
+    public boolean isGasStationEnabled(Player player) {
+        return prefs(player).gasStation;
     }
 
     public void setCupboardWaypoint(Player player, Location target) {
@@ -186,6 +193,7 @@ public final class WaypointManager implements Listener, CommandExecutor {
 
         boolean safe = isSafeZoneEnabled(player);
         boolean cupboards = isCupboardsEnabled(player);
+        boolean gas = isGasStationEnabled(player);
 
         inv.setItem(
                 11,
@@ -194,6 +202,18 @@ public final class WaypointManager implements Listener, CommandExecutor {
                         ChatColor.GREEN + "Safe Zone",
                         safe,
                         ChatColor.GRAY + "Waypoint do centrum Safe Zone"
+                )
+        );
+
+        inv.setItem(
+                13,
+                toggleItem(
+                        Material.RED_CONCRETE,
+                        ChatColor.RED + "Stacja Benzynowa",
+                        gas,
+                        ChatColor.GRAY + "JEDYNA stacja na mapie | Skrzynki: "
+                                + (plugin.gasStation() == null
+                                ? "0/4" : plugin.gasStation().availableChests() + "/4")
                 )
         );
 
@@ -278,6 +298,21 @@ public final class WaypointManager implements Listener, CommandExecutor {
             return;
         }
 
+        if (raw == 13) {
+            pref.gasStation = !pref.gasStation;
+
+            if (!pref.gasStation) {
+                removeDisplay(gasStationDisplays.remove(player.getUniqueId()));
+            } else {
+                updateGasStation(player);
+            }
+
+            savePreferences();
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.7F, pref.gasStation ? 1.35F : 0.9F);
+            openSettings(player);
+            return;
+        }
+
         if (raw == 15) {
             pref.cupboards = !pref.cupboards;
 
@@ -320,10 +355,12 @@ public final class WaypointManager implements Listener, CommandExecutor {
 
             updateSafeZone(player);
             updateCupboard(player);
+            updateGasStation(player);
         }
 
         cleanupOffline(safeDisplays, online);
         cleanupOffline(cupboardDisplays, online);
+        cleanupOffline(gasStationDisplays, online);
 
         cupboardTargets.keySet().retainAll(online);
     }
@@ -406,6 +443,38 @@ public final class WaypointManager implements Listener, CommandExecutor {
                 y,
                 z + 0.5D
         );
+    }
+
+    // ---------------------------------------------------------------- JEDYNA Stacja Benzynowa
+
+    private void updateGasStation(Player player) {
+        UUID id = player.getUniqueId();
+
+        if (!isGasStationEnabled(player) || plugin.gasStation() == null) {
+            removeDisplay(gasStationDisplays.remove(id));
+            return;
+        }
+
+        Location target = plugin.gasStation().stationTarget();
+        if (target == null || target.getWorld() != player.getWorld()) {
+            removeDisplay(gasStationDisplays.remove(id));
+            return;
+        }
+
+        int distance = horizontalDistance(player.getLocation(), target);
+        int ready = plugin.gasStation().availableChests();
+
+        Component text = Component.text("⛽ ", NamedTextColor.GOLD)
+                .append(Component.text("STACJA BENZYNOWA", NamedTextColor.RED)
+                        .decorate(TextDecoration.BOLD))
+                .append(Component.newline())
+                .append(Component.text("↳ " + distance + " m", NamedTextColor.GRAY))
+                .append(Component.newline())
+                .append(Component.text("▣ SKRZYNKI " + ready + "/4",
+                        ready == 0 ? NamedTextColor.DARK_RED : NamedTextColor.YELLOW)
+                        .decorate(TextDecoration.BOLD));
+
+        updateProjectedDisplay(player, gasStationDisplays, target, text, 0.12D);
     }
 
     // ---------------------------------------------------------------- Szafa
@@ -568,7 +637,8 @@ public final class WaypointManager implements Listener, CommandExecutor {
 
         removeDisplay(current);
 
-        String waypointType = displays == safeDisplays ? "safe" : "cupboard";
+        String waypointType = displays == safeDisplays ? "safe"
+                : displays == gasStationDisplays ? "gas-station" : "cupboard";
 
         // Przy tworzeniu nowego markera dodatkowo usuwamy ewentualny drugi
         // tagowany marker TEGO SAMEGO gracza/typu. To gwarantuje 1 display
@@ -686,6 +756,10 @@ public final class WaypointManager implements Listener, CommandExecutor {
                         "players." + rawId + ".cupboards",
                         true
                 );
+                pref.gasStation = yaml.getBoolean(
+                        "players." + rawId + ".gas-station",
+                        true
+                );
 
                 preferences.put(id, pref);
             } catch (IllegalArgumentException ignored) {
@@ -700,6 +774,7 @@ public final class WaypointManager implements Listener, CommandExecutor {
             String base = "players." + entry.getKey();
             yaml.set(base + ".safe-zone", entry.getValue().safeZone);
             yaml.set(base + ".cupboards", entry.getValue().cupboards);
+            yaml.set(base + ".gas-station", entry.getValue().gasStation);
         }
 
         try {
@@ -812,11 +887,15 @@ public final class WaypointManager implements Listener, CommandExecutor {
         for (TextDisplay display : cupboardDisplays.values()) {
             removeDisplay(display);
         }
+        for (TextDisplay display : gasStationDisplays.values()) {
+            removeDisplay(display);
+        }
 
         savePreferences();
 
         safeDisplays.clear();
         cupboardDisplays.clear();
+        gasStationDisplays.clear();
         cupboardTargets.clear();
 
         cachedSafeTarget = null;
@@ -825,6 +904,7 @@ public final class WaypointManager implements Listener, CommandExecutor {
     private static final class Preferences {
         private boolean safeZone = true;
         private boolean cupboards = true;
+        private boolean gasStation = true;
     }
 
     private static final class WaypointMenuHolder implements InventoryHolder {
