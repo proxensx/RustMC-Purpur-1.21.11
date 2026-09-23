@@ -3,6 +3,7 @@ package pl.rustbuild.listener;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Animals;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
@@ -32,6 +33,11 @@ public final class NoMobSpawnListener implements Listener {
         if (plugin.pickaxeUpgrader() != null
                 && (plugin.pickaxeUpgrader().isVendor(event.getEntity())
                 || plugin.pickaxeUpgrader().isVendorSpawn(event.getEntity()))) return;
+        if (plugin.gasStationGuards() != null
+                && (plugin.gasStationGuards().isGuard(event.getEntity())
+                || plugin.gasStationGuards().isSpawningGuard(event.getEntity()))) return;
+        if (event.getEntity() instanceof Animals
+                && plugin.getConfig().getBoolean("world-spawns.animals", false)) return;
         event.setCancelled(true);
     }
 
@@ -43,6 +49,9 @@ public final class NoMobSpawnListener implements Listener {
                 if (entity instanceof ArmorStand || entity instanceof Mannequin) continue;
                 if (plugin.safeZoneTrader() != null && plugin.safeZoneTrader().isVendor(entity)) continue;
                 if (plugin.pickaxeUpgrader() != null && plugin.pickaxeUpgrader().isVendor(entity)) continue;
+                if (plugin.gasStationGuards() != null && plugin.gasStationGuards().isGuard(entity)) continue;
+                if (entity instanceof Animals && plugin.getConfig().getBoolean(
+                        "world-spawns.animals", false)) continue;
                 entity.remove();
             }
         }
