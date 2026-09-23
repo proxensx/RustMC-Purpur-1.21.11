@@ -236,8 +236,16 @@ gas-station:
   barrel-holograms: true
   guards:
     enabled: true
-    # 4 straznikow w diamentowej zbroi i z mieczami.
-    # Po zabiciu: +1 Golden Apple. Straznik odradza sie po 3 minutach.
+    # 4 ochroniarzy o MODELU GRACZA (Mannequin), z prawdziwymi skinami kont Minecraft.
+    # Zmien nicki na dowolne 4 publiczne konta, ktorych skiny maja nosic NPC.
+    # Skiny laduja sie asynchronicznie z profilu Mojang (bez lagowania glownego watku).
+    skin-usernames:
+      - Notch
+      - jeb_
+      - Dinnerbone
+      - Grumm
+    # Kazdy ma diamentowa zbroje, miecz, 40 HP i sciga graczy w strefie stacji.
+    # Po zabiciu: +1 Golden Apple. Odrodzenie po 3 minutach.
     respawn-seconds: 180
   # Dodatkowy zakaz budowania poza obrysem monumentu.
   no-build-buffer: 12
