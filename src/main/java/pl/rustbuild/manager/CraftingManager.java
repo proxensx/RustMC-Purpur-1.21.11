@@ -280,7 +280,27 @@ public final class CraftingManager {
 
     public void openMain(Player p) { openCategory(p, 0); }
 
+    private boolean denySafeZoneCrafting(Player p) {
+        if (p == null
+                || plugin.safeZone() == null
+                || !plugin.safeZone().isInside(p.getLocation())) {
+            return false;
+        }
+
+        p.sendMessage(
+                ChatColor.RED + "Nie mozesz korzystac z craftingu na terenie Safe Zone."
+        );
+        p.playSound(
+                p.getLocation(),
+                Sound.BLOCK_NOTE_BLOCK_BASS,
+                0.65F,
+                0.8F
+        );
+        return true;
+    }
+
     private void openCategory(Player p, int category) {
+        if (denySafeZoneCrafting(p)) return;
         Inventory inv = Bukkit.createInventory(null, 54, MAIN_TITLE);
         fill(inv);
 
@@ -352,6 +372,8 @@ public final class CraftingManager {
     public void openCombat(Player p) { openCategory(p, 2); }
 
     public void openAmount(Player p, CraftRecipe recipe) {
+        if (denySafeZoneCrafting(p)) return;
+
         if (!plugin.blueprints().isUnlocked(p, recipe.name)) {
             p.sendMessage(ChatColor.RED + "Ten przedmiot wymaga schematu: " + ChatColor.WHITE + recipe.name);
             p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 1f, 0.7f);
@@ -383,6 +405,8 @@ public final class CraftingManager {
     }
 
     private void openBedColor(Player p, int amount) {
+        if (denySafeZoneCrafting(p)) return;
+
         selectedBedAmounts.put(p.getUniqueId(), amount);
 
         Inventory inv = Bukkit.createInventory(null, 27, BED_COLOR_TITLE);
@@ -439,6 +463,8 @@ public final class CraftingManager {
     }
 
     public void openQueue(Player p) {
+        if (denySafeZoneCrafting(p)) return;
+
         Inventory inv = Bukkit.createInventory(null, 54, QUEUE_TITLE);
         fill(inv);
 
@@ -507,6 +533,11 @@ public final class CraftingManager {
     }
 
     public void click(Player p, String title, int slot) {
+        if (denySafeZoneCrafting(p)) {
+            p.closeInventory();
+            return;
+        }
+
         if (MAIN_TITLE.equals(title)) {
             if (slot == 1) { openCategory(p, 0); return; }
             if (slot == 4) { openCategory(p, 1); return; }
