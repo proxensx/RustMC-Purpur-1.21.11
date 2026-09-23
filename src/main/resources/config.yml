@@ -131,6 +131,13 @@ safe-zone:
     outside-view-distance: 48
 
 # ==================================================
+# LOZKA / RESPAWN
+# ==================================================
+beds:
+  # Po odrodzeniu w lozku trzeba odczekac 1:30 przed kolejnym uzyciem.
+  respawn-cooldown-seconds: 90
+
+# ==================================================
 # ESCAPE
 # ==================================================
 escape:
