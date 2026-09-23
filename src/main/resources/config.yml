@@ -40,6 +40,14 @@ raid:
 
 
 # ==================================================
+# BARYLKI
+# ==================================================
+barrels:
+  # Dodatkowy dystans poza granica Safe Zone, w ktorym barylki sie nie spawnuja.
+  # Safe Zone radius 76 + 56 = 132 blokow od srodka po osi.
+  safe-zone-buffer: 56
+
+# ==================================================
 # SKALKI
 # ==================================================
 rocks:
