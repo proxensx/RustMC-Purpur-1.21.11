@@ -141,7 +141,7 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
             v.setCanPickupItems(false);
             v.setRemoveWhenFarAway(false);
             v.setPersistent(true);
-            v.customName(Text.mini("<gradient:#f59e0b:#fde047><bold>HANDLARZ</bold></gradient>"));
+            v.customName(Text.nonItalicMini("<gradient:#f59e0b:#fde047><bold>HANDLARZ</bold></gradient>"));
             v.setCustomNameVisible(false);
         });
 
@@ -154,7 +154,7 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
             display.setSeeThrough(true);
             display.setShadowed(true);
             display.setDefaultBackground(false);
-            display.text(Text.mini(
+            display.text(Text.nonItalicMini(
                     "<gradient:#f59e0b:#fde047><bold>HANDLARZ NARZEDZI</bold></gradient>\n"
                             + "<aqua>MAGICZNY KILOF</aqua> <dark_gray>•</dark_gray> <green>MAGICZNA SIEKIERA</green>\n"
                             + "<gray>PPM - otworz sklep</gray>"
@@ -197,13 +197,13 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         ItemStack pickaxe = createMagicPickaxe();
         ItemMeta pickaxeMeta = pickaxe.getItemMeta();
         List<Component> pickaxeLore = new ArrayList<Component>();
-        pickaxeLore.add(Text.mini("<gray>Poziom: <aqua><bold>1</bold></aqua></gray>"));
-        pickaxeLore.add(Text.mini("<gray>Efficiency <light_purple>VI</light_purple></gray>"));
-        pickaxeLore.add(Text.mini("<gray>Unbreaking <white>I</white></gray>"));
-        pickaxeLore.add(Text.mini("<gray>Fortune <dark_gray>brak</dark_gray></gray>"));
+        pickaxeLore.add(Text.nonItalicMini("<gray>Poziom: <aqua><bold>1</bold></aqua></gray>"));
+        pickaxeLore.add(Text.nonItalicMini("<gray>Efficiency <light_purple>VI</light_purple></gray>"));
+        pickaxeLore.add(Text.nonItalicMini("<gray>Unbreaking <white>I</white></gray>"));
+        pickaxeLore.add(Text.nonItalicMini("<gray>Fortune <dark_gray>brak</dark_gray></gray>"));
         pickaxeLore.add(Component.empty());
-        pickaxeLore.add(Text.mini("<gray>Cena: <aqua><bold>" + pickaxePrice + "x DIAMENT</bold></aqua></gray>"));
-        pickaxeLore.add(Text.mini("<yellow>Kliknij, aby kupic</yellow>"));
+        pickaxeLore.add(Text.nonItalicMini("<gray>Cena: <aqua><bold>" + pickaxePrice + "x DIAMENT</bold></aqua></gray>"));
+        pickaxeLore.add(Text.nonItalicMini("<yellow>Kliknij, aby kupic</yellow>"));
         pickaxeMeta.lore(pickaxeLore);
         pickaxe.setItemMeta(pickaxeMeta);
         inv.setItem(PICKAXE_SLOT, pickaxe);
@@ -212,11 +212,11 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         ItemStack axe = createMagicAxe();
         ItemMeta axeMeta = axe.getItemMeta();
         List<Component> axeLore = new ArrayList<Component>();
-        axeLore.add(Text.mini("<gray>Efficiency <light_purple>X</light_purple></gray>"));
-        axeLore.add(Text.mini("<gray>Unbreaking <white>III</white></gray>"));
+        axeLore.add(Text.nonItalicMini("<gray>Efficiency <light_purple>X</light_purple></gray>"));
+        axeLore.add(Text.nonItalicMini("<gray>Unbreaking <white>III</white></gray>"));
         axeLore.add(Component.empty());
-        axeLore.add(Text.mini("<gray>Cena: <aqua><bold>" + axePrice + "x DIAMENT</bold></aqua></gray>"));
-        axeLore.add(Text.mini("<yellow>Kliknij, aby kupic</yellow>"));
+        axeLore.add(Text.nonItalicMini("<gray>Cena: <aqua><bold>" + axePrice + "x DIAMENT</bold></aqua></gray>"));
+        axeLore.add(Text.nonItalicMini("<yellow>Kliknij, aby kupic</yellow>"));
         axeMeta.lore(axeLore);
         axe.setItemMeta(axeMeta);
         inv.setItem(AXE_SLOT, axe);
@@ -329,14 +329,14 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         }
 
         if (level >= 6) {
-            meta.displayName(Text.mini(
+            meta.displayName(Text.nonItalicMini(
                     "<gradient:#fde047:#22d3ee><bold>MAGICZNY KILOF</bold></gradient>"
                             + "<dark_gray> | </dark_gray><yellow><bold>LVL: 6</bold></yellow>"
             ));
 
             if (!isBrokenMagicPickaxe(item)) {
                 List<Component> lore = new ArrayList<Component>();
-                lore.add(Text.mini("<gradient:#fde047:#22d3ee><bold>LEVEL MAKSYMALNY</bold></gradient>"));
+                lore.add(Text.nonItalicMini("<gradient:#fde047:#22d3ee><bold>LEVEL MAKSYMALNY</bold></gradient>"));
                 meta.lore(lore);
             }
 
@@ -349,7 +349,7 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
             } catch (Throwable ignored) {
             }
         } else {
-            meta.displayName(Text.mini(
+            meta.displayName(Text.nonItalicMini(
                     "<gradient:#a855f7:#22d3ee><bold>MAGICZNY KILOF</bold></gradient>"
                             + "<dark_gray> | </dark_gray><aqua><bold>LVL: " + level + "</bold></aqua>"
             ));
@@ -382,7 +382,7 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
     public ItemStack createMagicAxe() {
         ItemStack item = new ItemStack(Material.NETHERITE_AXE);
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(Text.mini("<gradient:#22c55e:#a3e635><bold>MAGICZNA SIEKIERA</bold></gradient>"));
+        meta.displayName(Text.nonItalicMini("<gradient:#22c55e:#a3e635><bold>MAGICZNA SIEKIERA</bold></gradient>"));
         meta.addEnchant(Enchantment.EFFICIENCY, 10, true);
         meta.addEnchant(Enchantment.UNBREAKING, 3, true);
         meta.getPersistentDataContainer().set(magicAxeKey, PersistentDataType.BYTE, (byte) 1);
@@ -401,7 +401,7 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         // Migracja kilofow kupionych przed dodaniem PDC / leveli.
         if (java.util.Objects.equals(
                 meta.displayName(),
-                Text.mini("<gradient:#a855f7:#22d3ee><bold>MAGICZNY KILOF</bold></gradient>")
+                Text.nonItalicMini("<gradient:#a855f7:#22d3ee><bold>MAGICZNY KILOF</bold></gradient>")
         )) {
             return true;
         }
@@ -419,7 +419,7 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
 
         return java.util.Objects.equals(
                 meta.displayName(),
-                Text.mini("<gradient:#22c55e:#a3e635><bold>MAGICZNA SIEKIERA</bold></gradient>")
+                Text.nonItalicMini("<gradient:#22c55e:#a3e635><bold>MAGICZNA SIEKIERA</bold></gradient>")
         );
     }
 
@@ -459,9 +459,9 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         }
 
         List<Component> lore = new ArrayList<Component>();
-        lore.add(Text.mini("<red><bold>ZNISZCZONY</bold></red>"));
-        lore.add(Text.mini("<gray>Nie moze kopac, dopoki go nie naprawisz.</gray>"));
-        lore.add(Text.mini("<yellow>/naprawkilof</yellow>"));
+        lore.add(Text.nonItalicMini("<red><bold>ZNISZCZONY</bold></red>"));
+        lore.add(Text.nonItalicMini("<gray>Nie moze kopac, dopoki go nie naprawisz.</gray>"));
+        lore.add(Text.nonItalicMini("<yellow>/naprawkilof</yellow>"));
         meta.lore(lore);
 
         item.setItemMeta(meta);
@@ -483,9 +483,9 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         }
 
         List<Component> lore = new ArrayList<Component>();
-        lore.add(Text.mini("<red><bold>ZNISZCZONA</bold></red>"));
-        lore.add(Text.mini("<gray>Nie moze scinac, dopoki jej nie naprawisz.</gray>"));
-        lore.add(Text.mini("<yellow>/naprawsiekiere</yellow>"));
+        lore.add(Text.nonItalicMini("<red><bold>ZNISZCZONA</bold></red>"));
+        lore.add(Text.nonItalicMini("<gray>Nie moze scinac, dopoki jej nie naprawisz.</gray>"));
+        lore.add(Text.nonItalicMini("<yellow>/naprawsiekiere</yellow>"));
         meta.lore(lore);
 
         item.setItemMeta(meta);
@@ -763,10 +763,10 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
     private ItemStack item(Material material, String name, String... loreLines) {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(Text.mini(name));
+        meta.displayName(Text.nonItalicMini(name));
         if (loreLines.length > 0) {
             List<Component> lore = new ArrayList<Component>();
-            for (String line : loreLines) lore.add(Text.mini(line));
+            for (String line : loreLines) lore.add(Text.nonItalicMini(line));
             meta.lore(lore);
         }
         item.setItemMeta(meta);
