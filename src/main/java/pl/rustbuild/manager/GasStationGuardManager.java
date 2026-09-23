@@ -495,6 +495,49 @@ public final class GasStationGuardManager implements Listener {
         }
     }
 
+    /**
+     * /plan guards - admin diagnostics when NPCs do not appear.
+     * All checks are synchronous and do not load a large world area.
+     */
+    public void sendDiagnostics(Player admin) {
+        World world = world();
+        admin.sendMessage(ChatColor.GOLD + "[Stacja NPC] "
+                + ChatColor.GRAY + "config.guards="
+                + plugin.getConfig().getBoolean("gas-station.guards.enabled", true)
+                + ", generator=" + (plugin.gasStation() != null
+                    && plugin.gasStation().isEnabled())
+                + ", swiat=" + (world == null ? "BRAK" : world.getName()));
+        if (world == null) return;
+        GasStationLocator.Site site = GasStationLocator.locate(world.getSeed());
+        double dx = admin.getLocation().getX() - site.x();
+        double dz = admin.getLocation().getZ() - site.z();
+        admin.sendMessage(ChatColor.GRAY + "Stacja: X=" + site.x() + " Z=" + site.z()
+                + ", odleglosc=" + Math.round(Math.hypot(dx, dz))
+                + "m, w strefie=" + inside(admin.getLocation(), site));
+        for (int slot = 0; slot < POSITIONS.length; slot++) {
+            int gx = site.x() + POSITIONS[slot][0];
+            int gz = site.z() + POSITIONS[slot][1];
+            Guard guard = guards.get(slot);
+            boolean active = guard != null && guard.mannequin.isValid()
+                    && !guard.mannequin.isDead();
+            long seconds = Math.max(0L,
+                    (respawnAt.getOrDefault(slot, 0L) - System.currentTimeMillis() + 999L) / 1000L);
+            admin.sendMessage(ChatColor.GRAY + "NPC #" + (slot + 1)
+                    + ": " + (active ? ChatColor.GREEN + "SPAWNED"
+                                   : ChatColor.RED + "BRAK")
+                    + ChatColor.GRAY + ", chunk="
+                    + world.isChunkLoaded(gx >> 4, gz >> 4)
+                    + ", respawn za " + seconds + "s");
+        }
+    }
+
+    /** /plan guards respawn: rebuild only the four guards, never touch sleepers. */
+    public void forceRespawn() {
+        removeAll();
+        respawnAt.clear();
+        lastSpawnWarning.clear();
+    }
+
     private void removeAll() {
         for (Guard guard : guards.values()) {
             if (guard.mannequin.isValid()) guard.mannequin.remove();
