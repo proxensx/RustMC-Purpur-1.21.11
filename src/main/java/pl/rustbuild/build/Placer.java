@@ -1327,18 +1327,18 @@ public final class Placer {
          */
         if (pl.type == PieceType.FOUNDATION_STAIRS
                 && o.type.isWallLike()
-                && o.y == pl.y
-                && o.edgeKey != null) {
+                && o.y == pl.y) {
 
-            String attachmentEdge =
-                    foundationEdgeKey(
-                            pl.x,
-                            pl.y,
-                            pl.z,
-                            pl.rot
-                    );
+            /*
+             * Schody sa szerokie na cala krawedz 5 blokow i ich boczne LOG-i
+             * potrafia dotknac nie tylko doorwaya docelowej krawedzi, ale tez
+             * prostopadlej sciany w narozniku. To nadal jest ten sam socket
+             * fundamentu, wiec takie techniczne styki sa legalne.
+             */
+            int dx = Math.abs(o.x - pl.x);
+            int dz = Math.abs(o.z - pl.z);
 
-            if (attachmentEdge.equals(o.edgeKey)) {
+            if (dx <= PieceType.STEP && dz <= PieceType.STEP) {
                 return true;
             }
         }
