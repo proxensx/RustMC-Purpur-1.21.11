@@ -733,7 +733,8 @@ public final class WaypointManager implements Listener, CommandExecutor {
                                 : "cupboard".equals(type) ? cupboardDisplays
                                 : "gas-station".equals(type) ? gasStationDisplays : null;
 
-                if (expectedMap == null || expectedMap.get(owner) != display) {
+                TextDisplay tracked = expectedMap == null ? null : expectedMap.get(owner);
+                if (tracked == null || !tracked.getUniqueId().equals(display.getUniqueId())) {
                     display.remove();
                 }
             }
