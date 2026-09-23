@@ -51,6 +51,9 @@ public final class PlayerState {
     /** Czy actionbar HUD planu jest aktualnie wyswietlany. */
     public boolean buildHudVisible = false;
 
+    /** Ostatni tick/moment, gdy placer mial poprawny target preview. */
+    public long lastGhostTargetAt;
+
     public long nextPlaceAt;
     public long nextMessageAt;
 }
