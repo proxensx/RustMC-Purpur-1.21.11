@@ -56,6 +56,8 @@ public final class DeathRespawnDialogManager implements Listener {
     private final RustBuildPlugin plugin;
     private final Set<UUID> awaitingChoice = new HashSet<UUID>();
     private final Map<UUID, Long> lastShownBedCooldownSecond = new HashMap<UUID, Long>();
+    private final Map<UUID, Boolean> previousAllowFlight = new HashMap<UUID, Boolean>();
+    private final Map<UUID, Boolean> previousFlying = new HashMap<UUID, Boolean>();
     private final org.bukkit.scheduler.BukkitTask cooldownRefreshTask;
 
     public DeathRespawnDialogManager(RustBuildPlugin plugin) {
@@ -87,7 +89,12 @@ public final class DeathRespawnDialogManager implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void death(PlayerDeathEvent event) {
-        awaitingChoice.add(event.getEntity().getUniqueId());
+        Player player = event.getEntity();
+        UUID uuid = player.getUniqueId();
+
+        awaitingChoice.add(uuid);
+        previousAllowFlight.put(uuid, player.getAllowFlight());
+        previousFlying.put(uuid, player.isFlying());
     }
 
     /**
@@ -129,6 +136,13 @@ public final class DeathRespawnDialogManager implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (!player.isOnline() || !isAwaitingChoice(player)) return;
 
+            // Gracz jest celowo trzymany wysoko nad mapa i zamrozony przez
+            // PlayerMoveEvent. Vanilla/Purpur uznaje takie dlugie wiszenie za
+            // niedozwolone latanie i po chwili wyrzuca "Flying is not enabled".
+            // Na czas dialogu legalnie wlaczamy flight, a po wyborze przywracamy
+            // dokladnie stan sprzed smierci.
+            player.setAllowFlight(true);
+            player.setFlying(true);
             player.setInvulnerable(true);
             player.addPotionEffect(new PotionEffect(
                     PotionEffectType.BLINDNESS,
@@ -297,6 +311,7 @@ public final class DeathRespawnDialogManager implements Listener {
         player.removePotionEffect(PotionEffectType.BLINDNESS);
         player.teleport(destination);
         player.setInvulnerable(false);
+        restoreFlightState(player);
 
         player.playSound(
                 destination,
@@ -342,6 +357,10 @@ public final class DeathRespawnDialogManager implements Listener {
         if (awaitingChoice.remove(uuid)) {
             event.getPlayer().removePotionEffect(PotionEffectType.BLINDNESS);
             event.getPlayer().setInvulnerable(false);
+            restoreFlightState(event.getPlayer());
+        } else {
+            previousAllowFlight.remove(uuid);
+            previousFlying.remove(uuid);
         }
     }
 
@@ -366,6 +385,29 @@ public final class DeathRespawnDialogManager implements Listener {
         }
     }
 
+    private void restoreFlightState(Player player) {
+        if (player == null) return;
+
+        UUID uuid = player.getUniqueId();
+        boolean allow = previousAllowFlight.containsKey(uuid)
+                ? previousAllowFlight.remove(uuid)
+                : player.getGameMode() == org.bukkit.GameMode.CREATIVE
+                        || player.getGameMode() == org.bukkit.GameMode.SPECTATOR;
+        boolean flying = previousFlying.containsKey(uuid)
+                ? previousFlying.remove(uuid)
+                : false;
+
+        // setFlying(false) musi pojsc przed odebraniem allowFlight.
+        if (!allow) {
+            player.setFlying(false);
+            player.setAllowFlight(false);
+            return;
+        }
+
+        player.setAllowFlight(true);
+        player.setFlying(flying);
+    }
+
     private String formatCooldown(long totalSeconds) {
         long minutes = totalSeconds / 60L;
         long seconds = totalSeconds % 60L;
@@ -383,9 +425,12 @@ public final class DeathRespawnDialogManager implements Listener {
                 player.closeDialog();
                 player.removePotionEffect(PotionEffectType.BLINDNESS);
                 player.setInvulnerable(false);
+                restoreFlightState(player);
             }
         }
         awaitingChoice.clear();
         lastShownBedCooldownSecond.clear();
+        previousAllowFlight.clear();
+        previousFlying.clear();
     }
 }
