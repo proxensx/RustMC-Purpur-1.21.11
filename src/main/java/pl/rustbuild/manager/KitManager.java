@@ -9,6 +9,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -34,9 +35,11 @@ public final class KitManager implements Listener, CommandExecutor {
 
     private static final String TITLE = ChatColor.DARK_GRAY + "Zestawy " + ChatColor.GOLD + "RustMC";
     private static final long START_COOLDOWN_MS = 30L * 60L * 1000L;
+    private static final long VIP_COOLDOWN_MS = 30L * 60L * 1000L;
 
     private final RustBuildPlugin plugin;
     private final Map<UUID, Long> startCooldowns = new HashMap<UUID, Long>();
+    private final Map<UUID, Long> vipCooldowns = new HashMap<UUID, Long>();
 
     public KitManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
@@ -65,14 +68,30 @@ public final class KitManager implements Listener, CommandExecutor {
         }
         inv.setItem(11, item(Material.WOODEN_AXE, ChatColor.GREEN + "Kit START", startLore));
 
+        long vipLeft = remainingVip(player);
+        List<String> vipLore = new ArrayList<String>();
+        vipLore.add(ChatColor.GRAY + "Zawartosc:");
+        vipLore.add(ChatColor.WHITE + "• Diamentowy miecz " + ChatColor.LIGHT_PURPLE + "Sharpness V, Unbreaking III");
+        vipLore.add(ChatColor.WHITE + "• Diamentowy helm " + ChatColor.AQUA + "Protection III, Unbreaking III");
+        vipLore.add(ChatColor.WHITE + "• Diamentowy napierśnik " + ChatColor.AQUA + "Protection III, Unbreaking III");
+        vipLore.add(ChatColor.WHITE + "• Diamentowe spodnie " + ChatColor.AQUA + "Protection III, Unbreaking III");
+        vipLore.add(ChatColor.WHITE + "• Diamentowe buty " + ChatColor.AQUA + "Protection III, Unbreaking III");
+        vipLore.add("");
+
+        if (!player.hasPermission("rustbuild.vip")) {
+            vipLore.add(ChatColor.RED + "WYMAGA RANGI VIP");
+        } else if (vipLeft <= 0L) {
+            vipLore.add(ChatColor.GREEN + "DOSTEPNY");
+            vipLore.add(ChatColor.YELLOW + "Kliknij, aby odebrac.");
+        } else {
+            vipLore.add(ChatColor.RED + "COOLDOWN: " + formatTime(vipLeft));
+            vipLore.add(ChatColor.GRAY + "Kit odnawia sie co 30 minut.");
+        }
+
         inv.setItem(15, item(
-                Material.NETHER_STAR,
+                Material.DIAMOND_SWORD,
                 ChatColor.LIGHT_PURPLE + "Kit VIP",
-                Arrays.asList(
-                        ChatColor.GRAY + "Specjalny zestaw VIP.",
-                        "",
-                        ChatColor.RED + "NIEDOSTEPNY"
-                )
+                vipLore
         ));
 
         player.openInventory(inv);
@@ -104,7 +123,7 @@ public final class KitManager implements Listener, CommandExecutor {
         }
 
         if (event.getRawSlot() == 15) {
-            ActionBar.send(player, ChatColor.RED + "Kit VIP jest obecnie niedostepny.");
+            claimVip(player);
         }
     }
 
@@ -148,6 +167,62 @@ public final class KitManager implements Listener, CommandExecutor {
         return left;
     }
 
+    private long remainingVip(Player player) {
+        Long until = vipCooldowns.get(player.getUniqueId());
+        if (until == null) return 0L;
+
+        long left = until - System.currentTimeMillis();
+        if (left <= 0L) {
+            vipCooldowns.remove(player.getUniqueId());
+            return 0L;
+        }
+        return left;
+    }
+
+    private void claimVip(Player player) {
+        if (!player.hasPermission("rustbuild.vip")) {
+            ActionBar.send(player, ChatColor.RED + "Ten zestaw wymaga rangi VIP.");
+            return;
+        }
+
+        long left = remainingVip(player);
+        if (left > 0L) {
+            ActionBar.send(
+                    player,
+                    ChatColor.RED + "Kit VIP bedzie dostepny za " + ChatColor.WHITE + formatTime(left)
+            );
+            open(player);
+            return;
+        }
+
+        give(player, vipSword());
+        give(player, vipArmor(Material.DIAMOND_HELMET));
+        give(player, vipArmor(Material.DIAMOND_CHESTPLATE));
+        give(player, vipArmor(Material.DIAMOND_LEGGINGS));
+        give(player, vipArmor(Material.DIAMOND_BOOTS));
+
+        vipCooldowns.put(player.getUniqueId(), System.currentTimeMillis() + VIP_COOLDOWN_MS);
+        save();
+
+        player.closeInventory();
+        ActionBar.send(player, ChatColor.LIGHT_PURPLE + "Odebrales Kit VIP. "
+                + ChatColor.GRAY + "Ponowny odbior mozliwy za 30 minut.");
+    }
+
+    private ItemStack vipSword() {
+        ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
+        sword.addUnsafeEnchantment(Enchantment.SHARPNESS, 5);
+        sword.addUnsafeEnchantment(Enchantment.UNBREAKING, 3);
+        return sword;
+    }
+
+    private ItemStack vipArmor(Material material) {
+        ItemStack armor = new ItemStack(material);
+        armor.addUnsafeEnchantment(Enchantment.PROTECTION, 3);
+        armor.addUnsafeEnchantment(Enchantment.UNBREAKING, 3);
+        return armor;
+    }
+
     private String formatTime(long millis) {
         long total = Math.max(0L, (millis + 999L) / 1000L);
         long minutes = total / 60L;
@@ -183,6 +258,11 @@ public final class KitManager implements Listener, CommandExecutor {
                 yaml.set("cooldowns." + entry.getKey().toString() + ".start", entry.getValue());
             }
         }
+        for (Map.Entry<UUID, Long> entry : vipCooldowns.entrySet()) {
+            if (entry.getValue() > now) {
+                yaml.set("cooldowns." + entry.getKey().toString() + ".vip", entry.getValue());
+            }
+        }
 
         try {
             plugin.getDataFolder().mkdirs();
@@ -206,6 +286,9 @@ public final class KitManager implements Listener, CommandExecutor {
                 UUID uuid = UUID.fromString(id);
                 long until = yaml.getLong("cooldowns." + id + ".start", 0L);
                 if (until > now) startCooldowns.put(uuid, until);
+
+                long vipUntil = yaml.getLong("cooldowns." + id + ".vip", 0L);
+                if (vipUntil > now) vipCooldowns.put(uuid, vipUntil);
             } catch (IllegalArgumentException ignored) {
             }
         }
