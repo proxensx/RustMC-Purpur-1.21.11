@@ -225,6 +225,12 @@ gas-station:
 
   # Kazda z czterech skrzynek ma niezalezny cooldown 2 godziny.
   chest-cooldown-seconds: 7200
+  # Dodatkowy zakaz budowania poza obrysem monumentu.
+  no-build-buffer: 12
+  # W kazdej barylce: najpierw 6% na 4 Odlamki, potem 20% na 2 Odlamki.
+  # Szanse nie sumuja sie w jednym otwarciu; bonus to zawsze 2 ALBO 4.
+  shards-four-chance: 0.06
+  shards-two-chance: 0.20
 
   # Tymczasowy drop - zmienimy pod docelowa ekonomie RustMC.
   # Ilosc losowan przy pierwszym otwarciu skrzynki po cooldownie.
