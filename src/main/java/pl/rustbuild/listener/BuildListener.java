@@ -861,7 +861,7 @@ public final class BuildListener implements Listener {
          * blok nalezy juz do konstrukcji RustMC i kilof ma zadac DOKLADNIE 0 HP.
          */
         if (plugin.safeZoneTrader() != null
-                && plugin.safeZoneTrader().isMagicPickaxe(
+                && plugin.safeZoneTrader().isMagicTool(
                         p.getInventory().getItemInMainHand())) {
             ActionBar.send(
                     p,
