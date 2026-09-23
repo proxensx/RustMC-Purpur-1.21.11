@@ -33,18 +33,18 @@ import java.util.Random;
 import java.util.UUID;
 
 /**
- * Four fixed loot chests inside the ONE generated petrol station.
- * The generator places the empty chest blocks; RustMC owns the first-open
+ * Four fixed loot barrels across the ONE generated petrol station.
+ * The generator places the empty barrel blocks; RustMC owns the first-open
  * loot roll, separate 2h cooldowns, broadcast and persistent state.
  */
 public final class GasStationManager implements Listener {
     public static final int CHEST_TOTAL = 4;
     // These four offsets MUST match RustWorldGen v2.7.0.
     private static final int[][] CHEST_OFFSETS = {
-            {-19, -11}, {-7, -11}, {-19, -2}, {-7, -2}
+            {-19, -11}, {-7, -2}, {-21, -4}, {2, 6}
     };
-    private static final int AREA_X = 28;
-    private static final int AREA_Z = 22;
+    private static final int AREA_X = 36;
+    private static final int AREA_Z = 30;
 
     private final RustBuildPlugin plugin;
     private final Random random = new Random();
@@ -109,7 +109,7 @@ public final class GasStationManager implements Listener {
         if (loc == null || !isEnabled()) return -1;
         World world = stationWorld();
         if (world == null || loc.getWorld() != world) return -1;
-        if (loc.getBlock().getType() != Material.CHEST) return -1;
+        if (loc.getBlock().getType() != Material.BARREL) return -1;
 
         GasStationLocator.Site site = GasStationLocator.locate(world.getSeed());
         // Nie uznajemy przypadkowej skrzynki w tej samej kolumnie X/Z:
@@ -191,7 +191,26 @@ public final class GasStationManager implements Listener {
             }
         }
 
-        // Even a series of failed chance rolls must not create an empty crate.
+        // Niezalezne bonusowe losowanie: 4x ma pierwszenstwo, potem 2x.
+        // Odlamek musi byc tagowany PDC, zeby ulepszacz przyjal walute.
+        double chance4 = Math.max(0.0D, Math.min(1.0D,
+                plugin.getConfig().getDouble("gas-station.shards-four-chance", 0.06D)));
+        double chance2 = Math.max(0.0D, Math.min(1.0D - chance4,
+                plugin.getConfig().getDouble("gas-station.shards-two-chance", 0.20D)));
+        double shardRoll = random.nextDouble();
+        int shards = shardRoll < chance4 ? 4
+                : (shardRoll < chance4 + chance2 ? 2 : 0);
+        if (shards > 0 && plugin.pickaxeUpgrader() != null) {
+            ItemStack bonus = plugin.pickaxeUpgrader().createShardItem(shards);
+            for (int i = 0; i < inventory.getSize(); i++) {
+                if (inventory.getItem(i) == null || inventory.getItem(i).getType().isAir()) {
+                    inventory.setItem(i, bonus);
+                    break;
+                }
+            }
+        }
+
+        // Even a series of failed chance rolls must not create an empty barrel.
         boolean empty = true;
         for (ItemStack stack : inventory.getContents()) {
             if (stack != null && !stack.getType().isAir()) {
@@ -241,6 +260,20 @@ public final class GasStationManager implements Listener {
         }
     }
 
+    public boolean isNearMonument(Location location) {
+        if (location == null || location.getWorld() == null) return false;
+        return isNearMonument(location.getWorld(), location.getBlockX(), location.getBlockZ());
+    }
+
+    public boolean isNearMonument(World world, int x, int z) {
+        if (world == null || !isEnabled() || stationWorld() != world) return false;
+        GasStationLocator.Site site = GasStationLocator.locate(world.getSeed());
+        int buffer = Math.max(0, Math.min(100, plugin.getConfig().getInt(
+                "gas-station.no-build-buffer", 12)));
+        return Math.abs(x - site.x()) <= AREA_X + buffer
+                && Math.abs(z - site.z()) <= AREA_Z + buffer;
+    }
+
     private boolean isStationBlock(Block block) {
         if (block == null || !isEnabled()) return false;
         World world = stationWorld();
@@ -264,7 +297,8 @@ public final class GasStationManager implements Listener {
     public void stationPlace(BlockPlaceEvent event) {
         if (!isStationBlock(event.getBlockPlaced())) return;
         event.setCancelled(true);
-        event.getPlayer().sendMessage(ChatColor.RED + "Nie mozesz budowac na Stacji Benzynowej.");
+        event.getPlayer().sendMessage(ChatColor.RED
+                + "Nie mozesz stawiac struktur blisko monumentu.");
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
