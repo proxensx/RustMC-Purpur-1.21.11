@@ -10,6 +10,9 @@ permissions:
     default: true
   rustbuild.admin:
     default: op
+  rustbuild.vip:
+    description: Dostep do zestawu VIP
+    default: false
   rustbuild.chat.color:
     description: Pozwala uzywac kodow kolorow & w wiadomosciach
     default: op
