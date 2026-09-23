@@ -217,6 +217,13 @@ safe-zone-upgrader:
   smelt-per-level: 4
 
 # ==================================================
+# NATURALNE ZWIERZETA
+# ==================================================
+world-spawns:
+  # Domyslnie brak naturalnych zwierzat. Straznicy monumentu sa niezalezni.
+  animals: false
+
+# ==================================================
 # STACJA BENZYNOWA / JEDNA NA CALY SWIAT
 # ==================================================
 gas-station:
@@ -225,6 +232,13 @@ gas-station:
 
   # Kazda z czterech skrzynek ma niezalezny cooldown 2 godziny.
   chest-cooldown-seconds: 7200
+  # Maly hologram nad kazda z 4 beczek: DOSTEPNE / odnowienie.
+  barrel-holograms: true
+  guards:
+    enabled: true
+    # 4 straznikow w diamentowej zbroi i z mieczami.
+    # Po zabiciu: +1 Golden Apple. Straznik odradza sie po 3 minutach.
+    respawn-seconds: 180
   # Dodatkowy zakaz budowania poza obrysem monumentu.
   no-build-buffer: 12
   # W kazdej barylce: najpierw 6% na 4 Odlamki, potem 20% na 2 Odlamki.
