@@ -112,6 +112,10 @@ public final class GasStationManager implements Listener {
         if (loc.getBlock().getType() != Material.CHEST) return -1;
 
         GasStationLocator.Site site = GasStationLocator.locate(world.getSeed());
+        // Nie uznajemy przypadkowej skrzynki w tej samej kolumnie X/Z:
+        // skrzynki monumentu stoja dokladnie jeden blok nad posadzka.
+        if (cachedTarget == null || cachedTarget.getWorld() != world) stationTarget();
+        if (loc.getBlockY() != cachedFloorY + 1) return -1;
         for (int i = 0; i < CHEST_OFFSETS.length; i++) {
             if (loc.getBlockX() == site.x() + CHEST_OFFSETS[i][0]
                     && loc.getBlockZ() == site.z() + CHEST_OFFSETS[i][1]) return i;
@@ -130,9 +134,9 @@ public final class GasStationManager implements Listener {
         long next = nextRefill.getOrDefault(chest, 0L);
         if (now < next) {
             event.setCancelled(true);
-            long remaining = (next - now + 999L) / 1000L;
-            long hours = remaining / 3600L;
-            long minutes = (remaining % 3600L + 59L) / 60L;
+            long remainingMinutes = (next - now + 59999L) / 60000L;
+            long hours = remainingMinutes / 60L;
+            long minutes = remainingMinutes % 60L;
             player.sendMessage(ChatColor.RED + "Ta skrzynka Stacji Benzynowej odnawia sie za "
                     + ChatColor.YELLOW + (hours > 0 ? hours + "h " : "") + minutes + "min"
                     + ChatColor.RED + ".");
