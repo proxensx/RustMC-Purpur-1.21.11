@@ -34,7 +34,9 @@ import org.bukkit.event.world.WorldLoadEvent;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -53,6 +55,8 @@ public final class DeathRespawnDialogManager implements Listener {
 
     private final RustBuildPlugin plugin;
     private final Set<UUID> awaitingChoice = new HashSet<UUID>();
+    private final Map<UUID, Long> lastShownBedCooldownSecond = new HashMap<UUID, Long>();
+    private final org.bukkit.scheduler.BukkitTask cooldownRefreshTask;
 
     public DeathRespawnDialogManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
@@ -60,6 +64,15 @@ public final class DeathRespawnDialogManager implements Listener {
         for (World world : Bukkit.getWorlds()) {
             enableImmediateRespawn(world);
         }
+
+        // Dialog nie potrafi sam dynamicznie zmieniac tekstu przycisku,
+        // wiec odswiezamy go tylko wtedy, gdy zmieni sie pelna sekunda cooldownu.
+        this.cooldownRefreshTask = Bukkit.getScheduler().runTaskTimer(
+                plugin,
+                this::refreshCooldownDialogs,
+                20L,
+                20L
+        );
     }
 
     @EventHandler
@@ -130,16 +143,47 @@ public final class DeathRespawnDialogManager implements Listener {
     }
 
     private void showDialog(Player player) {
-        boolean hasBed = plugin.beds() != null
-                && plugin.beds().activeBedSpawn(player) != null;
+        Location activeBed = plugin.beds() == null
+                ? null
+                : plugin.beds().activeBedSpawn(player);
+        boolean hasBed = activeBed != null;
 
-        Component bedLabel = hasBed
-                ? Component.text("ODRODZ SIE W LOZKU", NamedTextColor.GREEN)
-                : Component.text("BRAK AKTYWNEGO LOZKA", NamedTextColor.DARK_GRAY);
+        long cooldownMillis = plugin.beds() == null
+                ? 0L
+                : plugin.beds().bedRespawnCooldownRemainingMillis(player);
+        long cooldownSeconds = cooldownMillis <= 0L
+                ? 0L
+                : Math.max(1L, (cooldownMillis + 999L) / 1000L);
 
-        Component bedTooltip = hasBed
-                ? Component.text("Odrodz sie przy swoim aktywnym lozku.", NamedTextColor.GRAY)
-                : Component.text("Nie masz aktywnego lozka.", NamedTextColor.RED);
+        if (cooldownSeconds > 0L) {
+            lastShownBedCooldownSecond.put(player.getUniqueId(), cooldownSeconds);
+        } else {
+            lastShownBedCooldownSecond.remove(player.getUniqueId());
+        }
+
+        Component bedLabel;
+        Component bedTooltip;
+
+        if (!hasBed) {
+            bedLabel = Component.text("BRAK AKTYWNEGO LOZKA", NamedTextColor.DARK_GRAY);
+            bedTooltip = Component.text("Nie masz aktywnego lozka.", NamedTextColor.RED);
+        } else if (cooldownSeconds > 0L) {
+            bedLabel = Component.text(
+                    "LOZKO - COOLDOWN " + formatCooldown(cooldownSeconds),
+                    NamedTextColor.RED
+            );
+            bedTooltip = Component.text(
+                    "Odrodzenie w lozku bedzie dostepne za "
+                            + formatCooldown(cooldownSeconds) + ".",
+                    NamedTextColor.GRAY
+            );
+        } else {
+            bedLabel = Component.text("ODRODZ SIE W LOZKU", NamedTextColor.GREEN);
+            bedTooltip = Component.text(
+                    "Odrodz sie przy swoim aktywnym lozku.",
+                    NamedTextColor.GRAY
+            );
+        }
 
         ActionButton bedButton = ActionButton.builder(bedLabel)
                 .tooltip(bedTooltip)
@@ -164,15 +208,11 @@ public final class DeathRespawnDialogManager implements Listener {
                         .body(java.util.List.of(
                                 DialogBody.plainMessage(
                                         Component.text(
-                                                        "WYBIERZ, GDZIE CHCESZ SIE ODRODZIC",
+                                                        "WYBIERZ, GDZIE CHCESZ SIE ODRODZIC\n"
+                                                                + "WYBIERZ, GDZIE CHCESZ SIE ODRODZIC\n"
+                                                                + "WYBIERZ, GDZIE CHCESZ SIE ODRODZIC",
                                                         NamedTextColor.WHITE)
                                                 .decorate(TextDecoration.BOLD),
-                                        360
-                                ),
-                                DialogBody.plainMessage(
-                                        Component.text(
-                                                "Lozko = Twoja baza  •  Losowo = bezpieczny punkt na mapie",
-                                                NamedTextColor.GRAY),
                                         360
                                 )
                         ))
@@ -212,6 +252,23 @@ public final class DeathRespawnDialogManager implements Listener {
                 return;
             }
 
+            long cooldown = plugin.beds().bedRespawnCooldownRemainingMillis(player);
+            if (cooldown > 0L) {
+                long seconds = Math.max(1L, (cooldown + 999L) / 1000L);
+                player.sendMessage(
+                        ChatColor.RED + "Lozko ma cooldown jeszcze "
+                                + ChatColor.WHITE + formatCooldown(seconds)
+                                + ChatColor.RED + "."
+                );
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (player.isOnline() && isAwaitingChoice(player)) {
+                        showDialog(player);
+                    }
+                }, 1L);
+                return;
+            }
+
+            plugin.beds().markBedRespawnUsed(player);
             complete(player, bed, true);
             return;
         }
@@ -235,6 +292,7 @@ public final class DeathRespawnDialogManager implements Listener {
 
     private void complete(Player player, Location destination, boolean bed) {
         awaitingChoice.remove(player.getUniqueId());
+        lastShownBedCooldownSecond.remove(player.getUniqueId());
         player.closeDialog();
         player.removePotionEffect(PotionEffectType.BLINDNESS);
         player.teleport(destination);
@@ -280,13 +338,45 @@ public final class DeathRespawnDialogManager implements Listener {
     @EventHandler
     public void quit(PlayerQuitEvent event) {
         UUID uuid = event.getPlayer().getUniqueId();
+        lastShownBedCooldownSecond.remove(uuid);
         if (awaitingChoice.remove(uuid)) {
             event.getPlayer().removePotionEffect(PotionEffectType.BLINDNESS);
             event.getPlayer().setInvulnerable(false);
         }
     }
 
+    private void refreshCooldownDialogs() {
+        for (UUID uuid : new HashSet<UUID>(awaitingChoice)) {
+            Player player = Bukkit.getPlayer(uuid);
+            if (player == null || !player.isOnline()) continue;
+
+            long cooldown = plugin.beds() == null
+                    ? 0L
+                    : plugin.beds().bedRespawnCooldownRemainingMillis(player);
+            long seconds = cooldown <= 0L
+                    ? 0L
+                    : Math.max(1L, (cooldown + 999L) / 1000L);
+
+            Long previous = lastShownBedCooldownSecond.get(uuid);
+            long previousValue = previous == null ? 0L : previous.longValue();
+
+            if (seconds != previousValue) {
+                showDialog(player);
+            }
+        }
+    }
+
+    private String formatCooldown(long totalSeconds) {
+        long minutes = totalSeconds / 60L;
+        long seconds = totalSeconds % 60L;
+        return String.format(java.util.Locale.ROOT, "%d:%02d", minutes, seconds);
+    }
+
     public void close() {
+        if (cooldownRefreshTask != null) {
+            cooldownRefreshTask.cancel();
+        }
+
         for (UUID uuid : new HashSet<UUID>(awaitingChoice)) {
             Player player = Bukkit.getPlayer(uuid);
             if (player != null) {
@@ -296,5 +386,6 @@ public final class DeathRespawnDialogManager implements Listener {
             }
         }
         awaitingChoice.clear();
+        lastShownBedCooldownSecond.clear();
     }
 }
