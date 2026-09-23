@@ -219,8 +219,8 @@ public final class AdminCommands implements CommandExecutor, TabCompleter {
             }
         }
 
-        if (plugin.safeZoneTrader() != null && plugin.safeZoneTrader().isMagicPickaxe(item)) {
-            plugin.safeZoneTrader().setMagicPickaxeDurabilityAdmin(p, item, remaining);
+        if (plugin.safeZoneTrader() != null && plugin.safeZoneTrader().isMagicTool(item)) {
+            plugin.safeZoneTrader().setMagicToolDurabilityAdmin(p, item, remaining);
         } else {
             damageable.setDamage(Math.max(0, max - remaining));
             item.setItemMeta(meta);
