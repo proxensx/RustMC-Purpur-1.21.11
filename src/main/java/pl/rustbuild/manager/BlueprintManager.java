@@ -118,9 +118,89 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
         return null;
     }
     public void open(Player p){
-        Inventory inv=Bukkit.createInventory(null,54,TITLE); ItemStack glass=named(Material.BLACK_STAINED_GLASS_PANE,(byte)15," "); for(int i=0;i<54;i++)inv.setItem(i,glass);
-        int slot=10; for(Blueprint b:blueprints.values()){ if(slot==17)slot=19;if(slot==26)slot=28;if(slot==35)slot=37;
-            boolean ok=learned(p.getUniqueId()).contains(b.id); inv.setItem(slot++,named(b.icon,(byte)0,(ok?ChatColor.GREEN:ChatColor.RED)+b.name, ok?ChatColor.GREEN+"ODBLOKOWANY":ChatColor.RED+"ZABLOKOWANY",ChatColor.GRAY+"Szansa z barylki: "+ChatColor.WHITE+format(b.chance)+"%")); }
+        /*
+         * Pelne 6-rzedowe GUI. Stary layout probowal zostawic ramke 7-wide,
+         * ale po dodaniu nowych schematow ostatnie itemy wjezdzaly w dolny rzad
+         * i menu wygladalo jakby bylo uciete. Teraz mamy 36 normalnych slotow
+         * na schematy + osobny naglowek i dolny pasek statusu.
+         */
+        Inventory inv = Bukkit.createInventory(null, 54, TITLE);
+        ItemStack glass = named(Material.BLACK_STAINED_GLASS_PANE, (byte) 15, " ");
+
+        for (int i = 0; i < 54; i++) {
+            inv.setItem(i, glass);
+        }
+
+        Set<String> own = learned(p.getUniqueId());
+        int unlocked = 0;
+        for (Blueprint b : blueprints.values()) {
+            if (own.contains(b.id)) unlocked++;
+        }
+        int total = blueprints.size();
+        int locked = Math.max(0, total - unlocked);
+
+        inv.setItem(
+                4,
+                named(
+                        Material.KNOWLEDGE_BOOK,
+                        (byte) 0,
+                        ChatColor.GOLD + "Postep schematow",
+                        ChatColor.GRAY + "Odblokowane: " + ChatColor.GREEN + unlocked,
+                        ChatColor.GRAY + "Wszystkie: " + ChatColor.WHITE + total
+                )
+        );
+
+        int slot = 9;
+        for (Blueprint b : blueprints.values()) {
+            if (slot > 44) break;
+
+            boolean ok = own.contains(b.id);
+            inv.setItem(
+                    slot++,
+                    named(
+                            b.icon,
+                            (byte) 0,
+                            (ok ? ChatColor.GREEN : ChatColor.RED) + b.name,
+                            ok
+                                    ? ChatColor.GREEN + "ODBLOKOWANY"
+                                    : ChatColor.RED + "ZABLOKOWANY",
+                            ChatColor.GRAY + "Szansa z barylki: "
+                                    + ChatColor.WHITE + format(b.chance) + "%"
+                    )
+            );
+        }
+
+        // Dolny rzad zostaje widoczny jako status, dzieki czemu klient
+        // jednoznacznie pokazuje pelne 6 rzedow zamiast wizualnej "ucinki".
+        inv.setItem(
+                45,
+                named(
+                        Material.LIME_DYE,
+                        (byte) 0,
+                        ChatColor.GREEN + "Odblokowane",
+                        ChatColor.WHITE + String.valueOf(unlocked)
+                )
+        );
+        inv.setItem(
+                49,
+                named(
+                        Material.BOOK,
+                        (byte) 0,
+                        ChatColor.YELLOW + "Schematy",
+                        ChatColor.GRAY + "Postep: "
+                                + ChatColor.WHITE + unlocked + "/" + total
+                )
+        );
+        inv.setItem(
+                53,
+                named(
+                        Material.RED_DYE,
+                        (byte) 0,
+                        ChatColor.RED + "Brakujace",
+                        ChatColor.WHITE + String.valueOf(locked)
+                )
+        );
+
         p.openInventory(inv);
     }
     @EventHandler public void menu(InventoryClickEvent e){ if(TITLE.equals(e.getView().getTitle()))e.setCancelled(true); }
