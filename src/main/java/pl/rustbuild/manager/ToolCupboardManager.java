@@ -269,6 +269,41 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         return found;
     }
 
+    /**
+     * Zwraca srodek najblizszego WROGIEGO terytorium Szafy w danym miejscu.
+     * Check jest 2D (X/Z), tak jak random-spawn, wiec wysokosc bazy nie pozwala
+     * ominac ochrony nowego gracza.
+     */
+    public Location hostileTerritoryCenter(Player player, Location location) {
+        if (player == null || location == null || location.getWorld() == null) return null;
+
+        double radius = Math.max(1, plugin.getConfig().getInt("tool-cupboard.radius", 30));
+        double radiusSq = radius * radius;
+        Location bestLocation = null;
+        double bestDistance = Double.MAX_VALUE;
+
+        for (String k : cupboards.keySet()) {
+            if (!validCupboard(k)) continue;
+
+            Location tc = parse(k);
+            if (tc == null || tc.getWorld() != location.getWorld()) continue;
+
+            double dx = tc.getX() - location.getX();
+            double dz = tc.getZ() - location.getZ();
+            double distanceSq = dx * dx + dz * dz;
+
+            if (distanceSq > radiusSq) continue;
+            if (isAuthorizedForKey(player, k)) continue;
+
+            if (distanceSq < bestDistance) {
+                bestDistance = distanceSq;
+                bestLocation = tc.clone().add(0.5D, 0.0D, 0.5D);
+            }
+        }
+
+        return bestLocation;
+    }
+
     /** Zachowane dla starego kodu: true tylko gdy jest TC i gracz ma autoryzacje. */
     public boolean ownsTerritory(Player player, Location location) { return isAuthorized(player, location); }
 
