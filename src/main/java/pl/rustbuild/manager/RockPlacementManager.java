@@ -2,6 +2,7 @@ package pl.rustbuild.manager;
 
 import pl.rustbuild.RustBuildPlugin;
 import pl.rustbuild.model.Structure;
+import pl.rustbuild.model.PieceType;
 import pl.rustbuild.util.ActionBar;
 
 import org.bukkit.ChatColor;
@@ -290,11 +291,23 @@ public final class RockPlacementManager implements Listener {
                 return false;
             }
 
-            // Caly dolny footprint musi miec ziemie pod soba, zeby szeroka
-            // skala nie wisiala w powietrzu na zboczu.
-            if (offset[1] == 0
-                    && !block.getRelative(0, -1, 0).getType().isSolid()) {
-                return false;
+            if (offset[1] == 0) {
+                Block support = block.getRelative(0, -1, 0);
+
+                // Crafted resource node nie moze byc uzywany jako dekoracja /
+                // przeszkoda na bazie. Jesli choc jeden blok footprintu opiera
+                // sie o konstrukcje FOUNDATION, caly placement jest niewazny.
+                Structure supportStructure = plugin.manager().getAt(support);
+                if (supportStructure != null
+                        && supportStructure.type == PieceType.FOUNDATION) {
+                    return false;
+                }
+
+                // Caly dolny footprint musi miec ziemie pod soba, zeby szeroka
+                // skala nie wisiala w powietrzu na zboczu.
+                if (!support.getType().isSolid()) {
+                    return false;
+                }
             }
         }
 
