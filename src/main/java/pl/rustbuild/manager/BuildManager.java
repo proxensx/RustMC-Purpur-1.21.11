@@ -23,8 +23,10 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class BuildManager {
@@ -41,6 +43,7 @@ public final class BuildManager {
             new HashMap<String, Map<String, Structure>>();
 
     private int nextId = 1;
+    private final Set<Integer> unsupportedCollapsePending = new HashSet<Integer>();
 
     public BuildManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
@@ -640,8 +643,8 @@ public final class BuildManager {
                                         entity.setBlock(visualData);
                                         entity.setPersistent(false);
                                         entity.setInvulnerable(true);
-                                        entity.setTeleportDuration(8);
-                                        entity.setInterpolationDuration(8);
+                                        entity.setTeleportDuration(14);
+                                        entity.setInterpolationDuration(14);
                                         entity.setBrightness(
                                                 new Display.Brightness(15, 15)
                                         );
@@ -698,6 +701,16 @@ public final class BuildManager {
                 structure,
                 collapseDisplays
         );
+
+        if (structure.type.isRoofSupport()
+                || structure.type == PieceType.ROOF
+                || structure.type == PieceType.TRI_ROOF) {
+            scheduleUnsupportedRoofCollapse(
+                    structure.world,
+                    structure.x,
+                    structure.z
+            );
+        }
 
         refresh(
                 structure.world,
@@ -793,7 +806,80 @@ public final class BuildManager {
                         }
                     }
                 },
-                13L
+                22L
+        );
+    }
+
+    /**
+     * Rustowy stability-lite: po zniszczeniu sciany/podpory sprawdzamy pobliskie
+     * sufity. Jesli po usunieciu krawedzi nie maja juz ANI JEDNEJ prawdziwej
+     * sciany/podpory pod swoim obwodem, same sie zawalaja.
+     */
+    private void scheduleUnsupportedRoofCollapse(
+            String worldName,
+            int x,
+            int z) {
+
+        Bukkit.getScheduler().runTaskLater(
+                plugin,
+                () -> {
+                    List<Structure> candidates =
+                            new ArrayList<Structure>(
+                                    near(
+                                            worldName,
+                                            x + PieceType.SIZE / 2.0D,
+                                            z + PieceType.SIZE / 2.0D,
+                                            PieceType.SIZE * 3.0D
+                                    )
+                            );
+
+                    for (Structure roof : candidates) {
+                        if (roof.type != PieceType.ROOF
+                                && roof.type != PieceType.TRI_ROOF) {
+                            continue;
+                        }
+
+                        int supportY =
+                                roof.y - PieceType.ROOF_OFFSET;
+
+                        if (hasRoofSupport(
+                                roof.world,
+                                roof.x,
+                                supportY,
+                                roof.z)) {
+                            continue;
+                        }
+
+                        if (!unsupportedCollapsePending.add(roof.id)) {
+                            continue;
+                        }
+
+                        Bukkit.getScheduler().runTaskLater(
+                                plugin,
+                                () -> {
+                                    try {
+                                        Structure current = getById(roof.id);
+                                        if (current != roof) return;
+
+                                        int currentSupportY =
+                                                roof.y - PieceType.ROOF_OFFSET;
+
+                                        if (!hasRoofSupport(
+                                                roof.world,
+                                                roof.x,
+                                                currentSupportY,
+                                                roof.z)) {
+                                            remove(roof);
+                                        }
+                                    } finally {
+                                        unsupportedCollapsePending.remove(roof.id);
+                                    }
+                                },
+                                2L
+                        );
+                    }
+                },
+                1L
         );
     }
 
