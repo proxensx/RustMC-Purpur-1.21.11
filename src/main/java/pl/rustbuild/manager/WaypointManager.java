@@ -212,7 +212,7 @@ public final class WaypointManager implements Listener, CommandExecutor {
                         Material.RED_CONCRETE,
                         ChatColor.RED + "Stacja Benzynowa",
                         gas,
-                        ChatColor.GRAY + "JEDYNA stacja na mapie | Skrzynki: "
+                        ChatColor.GRAY + "JEDYNA stacja na mapie | Beczki: "
                                 + (plugin.gasStation() == null
                                 ? "0/4" : plugin.gasStation().availableChests() + "/4")
                 )
