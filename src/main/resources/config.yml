@@ -227,10 +227,10 @@ world-spawns:
 # STACJA BENZYNOWA / JEDNA NA CALY SWIAT
 # ==================================================
 gas-station:
-  # Ten sam swiat, na ktorym RustWorldGen v2.7.0 tworzy stacje.
+  # Ten sam swiat, na ktorym RustWorldGen v3.0.0 tworzy stacje.
   world: world
 
-  # Kazda z czterech skrzynek ma niezalezny cooldown 2 godziny.
+  # Kazda z czterech vanilla BECZEK (Material.BARREL) ma osobny cooldown 2 godziny.
   chest-cooldown-seconds: 7200
   # Maly hologram nad kazda z 4 beczek: DOSTEPNE / odnowienie.
   barrel-holograms: true
