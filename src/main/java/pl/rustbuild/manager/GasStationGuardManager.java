@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.logging.Level;
 
 /**
  * Four PLAYER-MODEL guards with configurable real player skins. No zombie
@@ -57,6 +58,7 @@ public final class GasStationGuardManager implements Listener {
     private final Map<Integer, Guard> guards = new HashMap<>();
     private final Map<Integer, Long> respawnAt = new HashMap<>();
     private final Map<Integer, Long> lastSpawnWarning = new HashMap<>();
+    private final Map<Integer, String> lastSpawnFailure = new HashMap<>();
     private final Set<UUID> insidePlayers = new HashSet<>();
     private final Map<UUID, UUID> lastAttacker = new HashMap<>();
     private final Map<Integer, PlayerProfile> skinProfiles = new HashMap<>();
@@ -246,13 +248,19 @@ public final class GasStationGuardManager implements Listener {
                         // A single invalid skin/profile/spawn must not stop
                         // the entire two-tick guard scheduler permanently.
                         respawnAt.put(slot, now + 10000L);
+                        String message = error.getClass().getSimpleName()
+                                + ": " + (error.getMessage() == null
+                                ? "bez szczegolow" : error.getMessage());
+                        lastSpawnFailure.put(slot, message);
                         if (now >= lastSpawnWarning.getOrDefault(slot, 0L)) {
                             lastSpawnWarning.put(slot, now + 60000L);
-                            plugin.getLogger().warning(
+                            plugin.getLogger().log(
+                                    Level.WARNING,
                                     "[Stacja] NPC ochraniarz " + (slot + 1)
                                             + " nie pojawil sie w chunku "
                                             + (gx >> 4) + "," + (gz >> 4)
-                                            + ": " + error);
+                                            + ": " + message,
+                                    error);
                         }
                     }
                 }
@@ -418,43 +426,74 @@ public final class GasStationGuardManager implements Listener {
     private void spawn(World world, int x, int z, int slot) {
         Location home = new Location(world, x + 0.5D,
                 stationFloorY(world) + 1.0D, z + 0.5D);
+
+        // IMPORTANT: The Consumer overload initializes the mannequin BEFORE
+        // it has been added to the world. In Purpur, assigning components,
+        // profile, equipment and 40 HP inside that consumer can fail before
+        // any NPC is registered. Spawn FIRST, initialize SECOND. This is the
+        // same proven sequence already used by RustMC's SleeperManager.
+        Mannequin mannequin = null;
         spawning = true;
         try {
-            Mannequin mannequin = world.spawn(home, Mannequin.class, entity -> {
-                entity.getPersistentDataContainer().set(
-                        guardKey, PersistentDataType.INTEGER, slot);
-                entity.setGravity(true);
-                entity.setCollidable(true);
-                entity.setImmovable(false);
-                entity.setRemoveWhenFarAway(false);
-                entity.setPersistent(false);
-                entity.setCanPickupItems(false);
-                entity.setDescription(null);
-                entity.setCustomName(ChatColor.RED + "[STACJA] "
-                        + ChatColor.GOLD + "Ochroniarz " + (slot + 1));
-                entity.setCustomNameVisible(true);
-                entity.setSkinParts(SkinParts.allParts());
-                applyProfile(entity, skinProfiles.get(slot));
+            mannequin = world.spawn(home, Mannequin.class);
+            if (mannequin == null || !mannequin.isValid()) {
+                throw new IllegalStateException(
+                        "World.spawn nie dodal Mannequina do swiata");
+            }
 
-                AttributeInstance maxHp = entity.getAttribute(Attribute.MAX_HEALTH);
-                if (maxHp != null) maxHp.setBaseValue(40.0D);
-                entity.setHealth(40.0D);
+            mannequin.getPersistentDataContainer().set(
+                    guardKey, PersistentDataType.INTEGER, slot);
+            mannequin.setGravity(true);
+            mannequin.setCollidable(true);
+            mannequin.setImmovable(false);
+            mannequin.setRemoveWhenFarAway(false);
+            mannequin.setPersistent(false);
+            mannequin.setCanPickupItems(false);
+            mannequin.setDescription(null);
+            mannequin.setCustomName(ChatColor.RED + "[STACJA] "
+                    + ChatColor.GOLD + "Ochroniarz " + (slot + 1));
+            mannequin.setCustomNameVisible(true);
 
-                EntityEquipment equipment = entity.getEquipment();
-                if (equipment != null) {
-                    equipment.setHelmet(new ItemStack(Material.DIAMOND_HELMET));
-                    equipment.setChestplate(new ItemStack(Material.DIAMOND_CHESTPLATE));
-                    equipment.setLeggings(new ItemStack(Material.DIAMOND_LEGGINGS));
-                    equipment.setBoots(new ItemStack(Material.DIAMOND_BOOTS));
-                    equipment.setItemInMainHand(new ItemStack(Material.DIAMOND_SWORD));
-                    equipment.setHelmetDropChance(0.0F);
-                    equipment.setChestplateDropChance(0.0F);
-                    equipment.setLeggingsDropChance(0.0F);
-                    equipment.setBootsDropChance(0.0F);
-                    equipment.setItemInMainHandDropChance(0.0F);
-                }
-            });
+            // A skin lookup or invalid profile must NEVER prevent the guard
+            // from spawning. A valid skin is applied once async lookup ends.
+            try {
+                mannequin.setSkinParts(SkinParts.allParts());
+                applyProfile(mannequin, skinProfiles.get(slot));
+            } catch (RuntimeException | LinkageError profileError) {
+                plugin.getLogger().warning(
+                        "[Stacja] Skin NPC #" + (slot + 1) + ": "
+                                + profileError.getMessage());
+            }
+
+            AttributeInstance maxHp = mannequin.getAttribute(Attribute.MAX_HEALTH);
+            if (maxHp != null) {
+                maxHp.setBaseValue(40.0D);
+                mannequin.setHealth(Math.min(40.0D,
+                        maxHp.getValue()));
+            } else {
+                mannequin.setHealth(Math.min(20.0D,
+                        mannequin.getMaxHealth()));
+            }
+
+            EntityEquipment equipment = mannequin.getEquipment();
+            if (equipment != null) {
+                equipment.setHelmet(new ItemStack(Material.DIAMOND_HELMET));
+                equipment.setChestplate(new ItemStack(Material.DIAMOND_CHESTPLATE));
+                equipment.setLeggings(new ItemStack(Material.DIAMOND_LEGGINGS));
+                equipment.setBoots(new ItemStack(Material.DIAMOND_BOOTS));
+                equipment.setItemInMainHand(new ItemStack(Material.DIAMOND_SWORD));
+                equipment.setHelmetDropChance(0.0F);
+                equipment.setChestplateDropChance(0.0F);
+                equipment.setLeggingsDropChance(0.0F);
+                equipment.setBootsDropChance(0.0F);
+                equipment.setItemInMainHandDropChance(0.0F);
+            }
+
             guards.put(slot, new Guard(slot, mannequin, home));
+            lastSpawnFailure.remove(slot);
+        } catch (RuntimeException | LinkageError failure) {
+            if (mannequin != null && mannequin.isValid()) mannequin.remove();
+            throw failure;
         } finally {
             spawning = false;
         }
@@ -528,6 +567,10 @@ public final class GasStationGuardManager implements Listener {
                     + ChatColor.GRAY + ", chunk="
                     + world.isChunkLoaded(gx >> 4, gz >> 4)
                     + ", respawn za " + seconds + "s");
+            if (!active && lastSpawnFailure.containsKey(slot)) {
+                admin.sendMessage(ChatColor.RED + "  OSTATNI BLAD: "
+                        + lastSpawnFailure.get(slot));
+            }
         }
     }
 
@@ -536,6 +579,7 @@ public final class GasStationGuardManager implements Listener {
         removeAll();
         respawnAt.clear();
         lastSpawnWarning.clear();
+        lastSpawnFailure.clear();
     }
 
     private void removeAll() {
