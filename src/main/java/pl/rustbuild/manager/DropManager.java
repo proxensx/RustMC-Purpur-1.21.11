@@ -149,14 +149,26 @@ public final class DropManager implements Listener, CommandExecutor {
             Material material = Material.matchMaterial(String.valueOf(raw));
             if (material == null || !material.isItem()) continue;
             double chance = entry.get("chance") instanceof Number n ? n.doubleValue() : 1.0D;
+            double perRoll = Math.max(0.0D, Math.min(1.0D, chance))
+                    / Math.max(1, entries.size());
+            // rollLoot first picks a random table entry and THEN tests the
+            // entry's chance. Show real per-roll odds, not conditional chance.
+            int cappedMaxRolls = Math.min(maxRolls, minRolls + 23);
+            double perBarrel = 0.0D;
+            for (int draws = minRolls; draws <= cappedMaxRolls; draws++) {
+                perBarrel += 1.0D - Math.pow(1.0D - perRoll, draws);
+            }
+            perBarrel /= Math.max(1, cappedMaxRolls - minRolls + 1);
             int min = entry.get("min") instanceof Number n ? n.intValue() : 1;
             int max = entry.get("max") instanceof Number n ? n.intValue() : min;
             inv.setItem(slots[i], item(material,
                     ChatColor.AQUA + material.name().replace('_', ' '),
                     Arrays.asList(
-                            ChatColor.GRAY + "Szansa na losowanie: "
-                                    + ChatColor.YELLOW + formatChance(chance),
-                            ChatColor.GRAY + "Ilosc: "
+                            ChatColor.GRAY + "Szansa na pojedynczy roll: "
+                                    + ChatColor.YELLOW + formatChance(perRoll),
+                            ChatColor.GRAY + "Szansa w barylce (srednio): "
+                                    + ChatColor.YELLOW + formatChance(perBarrel),
+                            ChatColor.GRAY + "Ilosc przy trafieniu: "
                                     + ChatColor.WHITE + min + "-" + max,
                             ChatColor.DARK_GRAY + "Kazde losowanie jest niezalezne."
                     )));
