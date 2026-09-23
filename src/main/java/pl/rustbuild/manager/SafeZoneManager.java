@@ -81,6 +81,7 @@ public final class SafeZoneManager implements Listener {
     private final Map<UUID, String> appliedBorderKeys = new HashMap<UUID, String>();
     private final Map<UUID, Long> borderContactSince = new HashMap<UUID, Long>();
     private final Map<UUID, Long> borderPassUntil = new HashMap<UUID, Long>();
+    private final Map<UUID, Long> combatEntryMessageAt = new HashMap<UUID, Long>();
     private WorldBorder visualBorder;
     private BukkitTask hudTask;
 
@@ -207,6 +208,14 @@ public final class SafeZoneManager implements Listener {
                         8,
                         42,
                         10
+                );
+
+                player.sendMessage(
+                        ChatColor.YELLOW + "Safe Zone: "
+                                + ChatColor.GRAY
+                                + "Po wylogowaniu na Safe Zone po "
+                                + ChatColor.WHITE + "15 minutach"
+                                + ChatColor.GRAY + " duszek umiera."
                 );
             }
 
@@ -502,6 +511,67 @@ public final class SafeZoneManager implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void blockCombatEntry(PlayerMoveEvent event) {
+        if (event.getTo() == null) return;
+
+        Player player = event.getPlayer();
+        if (plugin.combat() == null || !plugin.combat().isTagged(player)) return;
+
+        Location from = event.getFrom();
+        Location to = event.getTo();
+
+        // Interesuje nas tylko realne przekroczenie granicy z zewnatrz do srodka.
+        if (isInside(from) || !isInside(to)) return;
+
+        event.setTo(from);
+
+        // Zamykamy ewentualne chwilowe okno przejscia worldbordera.
+        clearBorderTransitionState(player);
+
+        org.bukkit.util.Vector push =
+                from.toVector().subtract(
+                        new org.bukkit.util.Vector(centerX, from.getY(), centerZ)
+                );
+        push.setY(0.0D);
+
+        if (push.lengthSquared() < 0.0001D) {
+            push = player.getLocation().getDirection().multiply(-1.0D);
+            push.setY(0.0D);
+        }
+
+        if (push.lengthSquared() > 0.0001D) {
+            push.normalize().multiply(0.65D);
+            push.setY(0.12D);
+            player.setVelocity(push);
+        }
+
+        long now = System.currentTimeMillis();
+        Long next = combatEntryMessageAt.get(player.getUniqueId());
+        if (next == null || next.longValue() <= now) {
+            combatEntryMessageAt.put(player.getUniqueId(), now + 1200L);
+
+            long remaining = plugin.combat().remainingMillis(player);
+            int seconds = Math.max(
+                    1,
+                    (int) Math.ceil(remaining / 1000.0D)
+            );
+
+            player.sendMessage(
+                    ChatColor.RED + "Nie mozesz wejsc do Safe Zone podczas walki. "
+                            + ChatColor.GRAY + "Pozostalo: "
+                            + ChatColor.WHITE + seconds + " s"
+            );
+        }
+
+        Bukkit.getScheduler().runTask(
+                plugin,
+                () -> {
+                    if (player.isOnline()) syncVisualBorder(player);
+                }
+        );
+    }
+
     /**
      * PlayerMoveEvent przelicza border od razu przy ruchu. Domyslne 0.05
      * jest liczone od KRAWEDZI hitboxa, wiec border znika praktycznie dopiero
@@ -527,6 +597,7 @@ public final class SafeZoneManager implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         insidePlayers.remove(event.getPlayer().getUniqueId());
+        combatEntryMessageAt.remove(event.getPlayer().getUniqueId());
         clearBorderTransitionState(event.getPlayer());
         removeVisualBorder(event.getPlayer());
         hide(event.getPlayer());
@@ -717,6 +788,7 @@ public final class SafeZoneManager implements Listener {
         appliedBorderKeys.clear();
         borderContactSince.clear();
         borderPassUntil.clear();
+        combatEntryMessageAt.clear();
         visualBorder = null;
     }
 }
