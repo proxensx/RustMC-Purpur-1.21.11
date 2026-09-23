@@ -92,6 +92,13 @@ trees:
 
 
 # ==================================================
+# OCHRONA NOWEGO GRACZA
+# ==================================================
+new-player-protection:
+  # Pierwsze wejscie: 5 minut ochrony PvP i blokady wrogich terenow TC.
+  seconds: 300
+
+# ==================================================
 # COMBAT TAG
 # ==================================================
 combat-tag:
