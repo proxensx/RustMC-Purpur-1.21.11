@@ -5,6 +5,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
@@ -12,6 +13,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.EnchantmentStorageMeta;
 import org.bukkit.persistence.PersistentDataType;
 import pl.rustbuild.util.Text;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -66,6 +68,18 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
         add("large_rock", "Duza Skalka", Material.POLISHED_ANDESITE, 2.5);
         add("bed", "Lozko", Material.RED_BED, 6.0);
         add("research_table", "Stol Badawczy", Material.LECTERN, 3.5);
+
+        // Kazdy enchant dostepny w naszym Enchanting Table ma OSOBNY schemat.
+        // Mozna go znalezc w barylkach lub zbadac odpowiednia enchanted book.
+        add("enchant_protection", "Enchant: Protection", Material.ENCHANTED_BOOK, 0.90);
+        add("enchant_unbreaking", "Enchant: Unbreaking", Material.ENCHANTED_BOOK, 0.90);
+        add("enchant_sharpness", "Enchant: Sharpness", Material.ENCHANTED_BOOK, 0.75);
+        add("enchant_fire_aspect", "Enchant: Fire Aspect", Material.ENCHANTED_BOOK, 0.65);
+        add("enchant_knockback", "Enchant: Knockback", Material.ENCHANTED_BOOK, 0.75);
+        add("enchant_efficiency", "Enchant: Efficiency", Material.ENCHANTED_BOOK, 0.75);
+        add("enchant_fortune", "Enchant: Fortune", Material.ENCHANTED_BOOK, 0.50);
+        add("enchant_power", "Enchant: Power", Material.ENCHANTED_BOOK, 0.75);
+        add("enchant_punch", "Enchant: Punch", Material.ENCHANTED_BOOK, 0.60);
         load();
     }
     private void add(String id,String name,Material icon,double chance){ blueprints.put(id,new Blueprint(id,name,icon,chance)); }
@@ -73,6 +87,14 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
     public Blueprint get(String id){ return blueprints.get(normalize(id)); }
     public Blueprint forItem(ItemStack item) {
         if (item == null || item.getType() == Material.AIR) return null;
+        if (item.getType() == Material.ENCHANTED_BOOK) {
+            if (!(item.getItemMeta() instanceof EnchantmentStorageMeta stored)) return null;
+            for (Enchantment enchant : stored.getStoredEnchants().keySet()) {
+                Blueprint blueprint = blueprints.get("enchant_" + enchant.getKey().value());
+                if (blueprint != null) return blueprint;
+            }
+            return null;
+        }
         for (Blueprint b : blueprints.values()) {
             if (b.icon == item.getType()) return b;
         }
@@ -80,6 +102,11 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
     }
     public boolean hasLearned(Player p, Blueprint b) {
         return b != null && learned(p.getUniqueId()).contains(b.id);
+    }
+
+    public boolean hasLearnedId(Player player, String id) {
+        return player != null && id != null
+                && learned(player.getUniqueId()).contains(normalize(id));
     }
     public boolean isUnlocked(Player p, String recipeName) {
         String id = idForRecipe(recipeName);
