@@ -40,13 +40,16 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
 
     private static final String SHOP_TITLE =
             ChatColor.DARK_GRAY + "Safe Zone " + ChatColor.GOLD + "» " + ChatColor.YELLOW + "Handlarz";
-    private static final int PICKAXE_SLOT = 13;
+    private static final int PICKAXE_SLOT = 11;
+    private static final int AXE_SLOT = 15;
 
     private final RustBuildPlugin plugin;
     private final NamespacedKey vendorKey;
     private final NamespacedKey hologramKey;
     private final NamespacedKey magicPickaxeKey;
     private final NamespacedKey brokenPickaxeKey;
+    private final NamespacedKey magicAxeKey;
+    private final NamespacedKey brokenAxeKey;
 
     private Villager vendor;
     private TextDisplay hologram;
@@ -57,6 +60,8 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         this.hologramKey = new NamespacedKey(plugin, "safezone_trader_hologram");
         this.magicPickaxeKey = new NamespacedKey(plugin, "magic_pickaxe");
         this.brokenPickaxeKey = new NamespacedKey(plugin, "magic_pickaxe_broken");
+        this.magicAxeKey = new NamespacedKey(plugin, "magic_axe");
+        this.brokenAxeKey = new NamespacedKey(plugin, "magic_axe_broken");
     }
 
     public void start() {
@@ -149,7 +154,7 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
             display.setDefaultBackground(false);
             display.text(Text.mini(
                     "<gradient:#f59e0b:#fde047><bold>HANDLARZ NARZEDZI</bold></gradient>\n"
-                            + "<aqua>MAGICZNY KILOF</aqua>\n"
+                            + "<aqua>MAGICZNY KILOF</aqua> <dark_gray>•</dark_gray> <green>MAGICZNA SIEKIERA</green>\n"
                             + "<gray>PPM - otworz sklep</gray>"
             ));
         });
@@ -186,19 +191,32 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         ItemStack filler = item(Material.BLACK_STAINED_GLASS_PANE, "<dark_gray> </dark_gray>");
         for (int i = 0; i < inv.getSize(); i++) inv.setItem(i, filler);
 
-        int price = price();
+        int pickaxePrice = pickaxePrice();
         ItemStack pickaxe = createMagicPickaxe();
-        ItemMeta meta = pickaxe.getItemMeta();
-        List<Component> lore = new ArrayList<Component>();
-        lore.add(Text.mini("<gray>Efficiency <light_purple>VI</light_purple></gray>"));
-        lore.add(Text.mini("<gray>Unbreaking <white>I</white></gray>"));
-        lore.add(Text.mini("<gray>Fortune <aqua>I</aqua></gray>"));
-        lore.add(Component.empty());
-        lore.add(Text.mini("<gray>Cena: <aqua><bold>" + price + "x DIAMENT</bold></aqua></gray>"));
-        lore.add(Text.mini("<yellow>Kliknij, aby kupic</yellow>"));
-        meta.lore(lore);
-        pickaxe.setItemMeta(meta);
+        ItemMeta pickaxeMeta = pickaxe.getItemMeta();
+        List<Component> pickaxeLore = new ArrayList<Component>();
+        pickaxeLore.add(Text.mini("<gray>Efficiency <light_purple>VI</light_purple></gray>"));
+        pickaxeLore.add(Text.mini("<gray>Unbreaking <white>I</white></gray>"));
+        pickaxeLore.add(Text.mini("<gray>Fortune <aqua>I</aqua></gray>"));
+        pickaxeLore.add(Component.empty());
+        pickaxeLore.add(Text.mini("<gray>Cena: <aqua><bold>" + pickaxePrice + "x DIAMENT</bold></aqua></gray>"));
+        pickaxeLore.add(Text.mini("<yellow>Kliknij, aby kupic</yellow>"));
+        pickaxeMeta.lore(pickaxeLore);
+        pickaxe.setItemMeta(pickaxeMeta);
         inv.setItem(PICKAXE_SLOT, pickaxe);
+
+        int axePrice = axePrice();
+        ItemStack axe = createMagicAxe();
+        ItemMeta axeMeta = axe.getItemMeta();
+        List<Component> axeLore = new ArrayList<Component>();
+        axeLore.add(Text.mini("<gray>Efficiency <light_purple>X</light_purple></gray>"));
+        axeLore.add(Text.mini("<gray>Unbreaking <white>III</white></gray>"));
+        axeLore.add(Component.empty());
+        axeLore.add(Text.mini("<gray>Cena: <aqua><bold>" + axePrice + "x DIAMENT</bold></aqua></gray>"));
+        axeLore.add(Text.mini("<yellow>Kliknij, aby kupic</yellow>"));
+        axeMeta.lore(axeLore);
+        axe.setItemMeta(axeMeta);
+        inv.setItem(AXE_SLOT, axe);
 
         inv.setItem(22, item(
                 Material.EMERALD,
@@ -216,24 +234,31 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         if (!(event.getView().getTopInventory().getHolder() instanceof TraderHolder)) return;
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)) return;
-        if (event.getRawSlot() != PICKAXE_SLOT) return;
 
-        int price = price();
+        int raw = event.getRawSlot();
+        if (raw != PICKAXE_SLOT && raw != AXE_SLOT) return;
+
+        boolean axe = raw == AXE_SLOT;
+        int price = axe ? axePrice() : pickaxePrice();
+        String name = axe ? "MAGICZNA SIEKIERE" : "MAGICZNY KILOF";
+
         if (count(player, Material.DIAMOND) < price) {
             player.sendMessage(ChatColor.RED + "Potrzebujesz " + ChatColor.AQUA + price
-                    + " diamentow" + ChatColor.RED + ", aby kupic MAGICZNY KILOF.");
+                    + " diamentow" + ChatColor.RED + ", aby kupic " + name + ".");
             player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.8F, 0.7F);
             return;
         }
 
         take(player, Material.DIAMOND, price);
-        Map<Integer, ItemStack> left = player.getInventory().addItem(createMagicPickaxe());
+        ItemStack purchased = axe ? createMagicAxe() : createMagicPickaxe();
+        Map<Integer, ItemStack> left = player.getInventory().addItem(purchased);
         for (ItemStack item : left.values()) {
             player.getWorld().dropItemNaturally(player.getLocation(), item);
         }
 
         player.playSound(player.getLocation(), Sound.ENTITY_PLAYER_LEVELUP, 1.0F, 1.25F);
-        player.sendMessage(ChatColor.GREEN + "Kupiles " + ChatColor.AQUA + "MAGICZNY KILOF"
+        player.sendMessage(ChatColor.GREEN + "Kupiles "
+                + (axe ? ChatColor.GREEN + "MAGICZNA SIEKIERE" : ChatColor.AQUA + "MAGICZNY KILOF")
                 + ChatColor.GREEN + " za " + ChatColor.WHITE + price + " diamentow.");
     }
 
@@ -257,6 +282,18 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         return item;
     }
 
+    public ItemStack createMagicAxe() {
+        ItemStack item = new ItemStack(Material.NETHERITE_AXE);
+        ItemMeta meta = item.getItemMeta();
+        meta.displayName(Text.mini("<gradient:#22c55e:#a3e635><bold>MAGICZNA SIEKIERA</bold></gradient>"));
+        meta.addEnchant(Enchantment.EFFICIENCY, 10, true);
+        meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+        meta.getPersistentDataContainer().set(magicAxeKey, PersistentDataType.BYTE, (byte) 1);
+        meta.getPersistentDataContainer().remove(brokenAxeKey);
+        item.setItemMeta(meta);
+        return item;
+    }
+
     public boolean isMagicPickaxe(ItemStack item) {
         if (item == null || item.getType() != Material.NETHERITE_PICKAXE || !item.hasItemMeta()) return false;
         ItemMeta meta = item.getItemMeta();
@@ -269,6 +306,34 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
                 meta.displayName(),
                 Text.mini("<gradient:#a855f7:#22d3ee><bold>MAGICZNY KILOF</bold></gradient>")
         );
+    }
+
+    public boolean isMagicAxe(ItemStack item) {
+        if (item == null || item.getType() != Material.NETHERITE_AXE || !item.hasItemMeta()) return false;
+        ItemMeta meta = item.getItemMeta();
+
+        Byte tag = meta.getPersistentDataContainer().get(magicAxeKey, PersistentDataType.BYTE);
+        if (tag != null && tag == (byte) 1) return true;
+
+        return java.util.Objects.equals(
+                meta.displayName(),
+                Text.mini("<gradient:#22c55e:#a3e635><bold>MAGICZNA SIEKIERA</bold></gradient>")
+        );
+    }
+
+    public boolean isMagicTool(ItemStack item) {
+        return isMagicPickaxe(item) || isMagicAxe(item);
+    }
+
+    public boolean isBrokenMagicAxe(ItemStack item) {
+        if (!isMagicAxe(item)) return false;
+        Byte broken = item.getItemMeta().getPersistentDataContainer()
+                .get(brokenAxeKey, PersistentDataType.BYTE);
+        return broken != null && broken == (byte) 1;
+    }
+
+    public boolean isBrokenMagicTool(ItemStack item) {
+        return isBrokenMagicPickaxe(item) || isBrokenMagicAxe(item);
     }
 
     public boolean isBrokenMagicPickaxe(ItemStack item) {
