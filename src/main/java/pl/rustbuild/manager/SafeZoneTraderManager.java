@@ -337,7 +337,6 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
             if (!isBrokenMagicPickaxe(item)) {
                 List<Component> lore = new ArrayList<Component>();
                 lore.add(Text.mini("<gradient:#fde047:#22d3ee><bold>LEVEL MAKSYMALNY</bold></gradient>"));
-                lore.add(Text.mini("<gray>Fortune III <dark_gray>•</dark_gray> Unbreaking III</gray>"));
                 meta.lore(lore);
             }
 
