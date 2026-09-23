@@ -248,7 +248,7 @@ public final class GasStationGuardManager implements Listener {
         double homeZ = guard.home.getZ() - here.getZ();
         double homeSq = homeX * homeX + homeZ * homeZ;
 
-        if (homeSq > 31.0D * 31.0D) {
+        if (homeSq > 85.0D * 85.0D) {
             guard.target = null;
             entity.teleport(guard.home);
             guard.stuckPulses = 0;
@@ -257,8 +257,7 @@ public final class GasStationGuardManager implements Listener {
         }
 
         Player player = guard.target == null ? null : Bukkit.getPlayer(guard.target);
-        if (!validTarget(player, site, entity, 26.0D)
-                || homeSq > 21.0D * 21.0D) {
+        if (!validTarget(player, site, entity, 75.0D)) {
             guard.target = null;
             player = null;
         }
@@ -300,9 +299,9 @@ public final class GasStationGuardManager implements Listener {
 
     private Player nearestTarget(Mannequin entity, GasStationLocator.Site site) {
         Player found = null;
-        double best = 18.0D * 18.0D;
+        double best = 65.0D * 65.0D;
         for (Player player : entity.getWorld().getPlayers()) {
-            if (!validTarget(player, site, entity, 18.0D)) continue;
+            if (!validTarget(player, site, entity, 65.0D)) continue;
             double sq = entity.getLocation().distanceSquared(player.getLocation());
             if (sq < best) {
                 best = sq;
