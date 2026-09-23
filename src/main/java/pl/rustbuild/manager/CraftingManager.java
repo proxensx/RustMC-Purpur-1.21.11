@@ -799,7 +799,7 @@ public final class CraftingManager {
         // Crafting uzywa osobnego scoreboardu, wiec kopiujemy na niego
         // native BELOW_NAME z rankingiem, zeby napis pod nickiem nie migal/znikał.
         if (plugin.ranking() != null) {
-            plugin.ranking().applyBelowName(board);
+            plugin.ranking().applyBelowName(board, p);
         }
 
         CraftJob active = q.peekFirst();
