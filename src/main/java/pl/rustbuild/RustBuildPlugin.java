@@ -610,8 +610,11 @@ public final class RustBuildPlugin extends JavaPlugin {
                 p.getInventory().addItem(DoorListener.createDoorItem());
                 p.getInventory().addItem(RockPlacementManager.createSmallRockItem());
                 p.getInventory().addItem(RockPlacementManager.createLargeRockItem());
+                if (pickaxeUpgrader != null) {
+                    p.getInventory().addItem(pickaxeUpgrader.createShardItem(64));
+                }
                 p.sendMessage(ChatColor.GREEN
-                        + "Otrzymales: Plan Budowy, Mlotek, Szafe, Stol Badawczy, Drzwi oraz obie Skalki.");
+                        + "Otrzymales: Plan Budowy, Mlotek, Szafe, Stol Badawczy, Drzwi, obie Skalki i testowe Odlamki.");
                 return true;
 
             case "piece":
