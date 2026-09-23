@@ -482,11 +482,10 @@ public final class GasStationGuardManager implements Listener {
                 equipment.setLeggings(new ItemStack(Material.DIAMOND_LEGGINGS));
                 equipment.setBoots(new ItemStack(Material.DIAMOND_BOOTS));
                 equipment.setItemInMainHand(new ItemStack(Material.DIAMOND_SWORD));
-                equipment.setHelmetDropChance(0.0F);
-                equipment.setChestplateDropChance(0.0F);
-                equipment.setLeggingsDropChance(0.0F);
-                equipment.setBootsDropChance(0.0F);
-                equipment.setItemInMainHandDropChance(0.0F);
+
+                // Mannequin nie jest Mobem. Paper rzuca
+                // IllegalArgumentException przy set*DropChance(...) dla
+                // non-Mob entity. Drop i tak zerujemy w EntityDeathEvent.
             }
 
             guards.put(slot, new Guard(slot, mannequin, home));
