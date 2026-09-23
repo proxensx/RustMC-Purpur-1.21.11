@@ -367,6 +367,59 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         showBrokenPickaxeWarning(player);
     }
 
+    public void breakMagicAxe(Player player, ItemStack item) {
+        if (player == null || !isMagicAxe(item)) return;
+
+        ItemMeta meta = item.getItemMeta();
+        meta.getPersistentDataContainer().set(magicAxeKey, PersistentDataType.BYTE, (byte) 1);
+        meta.getPersistentDataContainer().set(brokenAxeKey, PersistentDataType.BYTE, (byte) 1);
+
+        if (meta instanceof Damageable damageable) {
+            damageable.setDamage(Math.max(0, item.getType().getMaxDurability() - 1));
+        }
+
+        List<Component> lore = new ArrayList<Component>();
+        lore.add(Text.mini("<red><bold>ZNISZCZONA</bold></red>"));
+        lore.add(Text.mini("<gray>Nie moze scinac, dopoki jej nie naprawisz.</gray>"));
+        lore.add(Text.mini("<yellow>/naprawsiekiere</yellow>"));
+        meta.lore(lore);
+
+        item.setItemMeta(meta);
+        player.getInventory().setItemInMainHand(item);
+        player.updateInventory();
+        player.playSound(player.getLocation(), Sound.ENTITY_ITEM_BREAK, 0.9F, 0.85F);
+        showBrokenAxeWarning(player);
+    }
+
+    public void setMagicToolDurabilityAdmin(Player player, ItemStack item, int remaining) {
+        if (isMagicPickaxe(item)) {
+            setMagicPickaxeDurabilityAdmin(player, item, remaining);
+            return;
+        }
+        if (!isMagicAxe(item) || player == null) return;
+
+        int max = item.getType().getMaxDurability();
+        int clamped = Math.max(0, Math.min(max, remaining));
+
+        if (clamped <= 0) {
+            breakMagicAxe(player, item);
+            return;
+        }
+
+        ItemMeta meta = item.getItemMeta();
+        meta.getPersistentDataContainer().set(magicAxeKey, PersistentDataType.BYTE, (byte) 1);
+        meta.getPersistentDataContainer().remove(brokenAxeKey);
+
+        if (meta instanceof Damageable damageable) {
+            damageable.setDamage(Math.max(0, max - clamped));
+        }
+
+        meta.lore(null);
+        item.setItemMeta(meta);
+        player.getInventory().setItemInMainHand(item);
+        player.updateInventory();
+    }
+
     public void setMagicPickaxeDurabilityAdmin(Player player, ItemStack item, int remaining) {
         if (player == null || !isMagicPickaxe(item)) return;
 
@@ -405,29 +458,45 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         player.playSound(player.getLocation(), Sound.BLOCK_ANVIL_LAND, 0.35F, 1.45F);
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
-    public void blockBrokenPickaxeDamage(BlockDamageEvent event) {
-        ItemStack held = event.getPlayer().getInventory().getItemInMainHand();
-        if (!isBrokenMagicPickaxe(held)) return;
-        event.setCancelled(true);
-        showBrokenPickaxeWarning(event.getPlayer());
+    public void showBrokenAxeWarning(Player player) {
+        if (player == null) return;
+        player.sendTitle(
+                ChatColor.RED + "" + ChatColor.BOLD + "SIEKIERA ZNISZCZONA",
+                ChatColor.YELLOW + "Napraw ja komenda " + ChatColor.GOLD + "/naprawsiekiere",
+                0,
+                30,
+                8
+        );
+        player.playSound(player.getLocation(), Sound.BLOCK_ANVIL_LAND, 0.35F, 1.45F);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
-    public void blockBrokenPickaxeBreak(BlockBreakEvent event) {
+    public void blockBrokenMagicToolDamage(BlockDamageEvent event) {
         ItemStack held = event.getPlayer().getInventory().getItemInMainHand();
-        if (!isBrokenMagicPickaxe(held)) return;
+        if (!isBrokenMagicTool(held)) return;
+
+        event.setCancelled(true);
+        if (isBrokenMagicAxe(held)) showBrokenAxeWarning(event.getPlayer());
+        else showBrokenPickaxeWarning(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void blockBrokenMagicToolBreak(BlockBreakEvent event) {
+        ItemStack held = event.getPlayer().getInventory().getItemInMainHand();
+        if (!isBrokenMagicTool(held)) return;
+
         event.setCancelled(true);
         event.setExpToDrop(0);
-        showBrokenPickaxeWarning(event.getPlayer());
+        if (isBrokenMagicAxe(held)) showBrokenAxeWarning(event.getPlayer());
+        else showBrokenPickaxeWarning(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
-    public void preserveMagicPickaxe(PlayerItemDamageEvent event) {
+    public void preserveMagicTool(PlayerItemDamageEvent event) {
         ItemStack item = event.getItem();
-        if (!isMagicPickaxe(item)) return;
+        if (!isMagicTool(item)) return;
 
-        if (isBrokenMagicPickaxe(item)) {
+        if (isBrokenMagicTool(item)) {
             event.setCancelled(true);
             return;
         }
@@ -440,7 +509,8 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
 
         if (damageable.getDamage() + Math.max(1, event.getDamage()) >= max) {
             event.setCancelled(true);
-            breakMagicPickaxe(event.getPlayer(), item);
+            if (isMagicAxe(item)) breakMagicAxe(event.getPlayer(), item);
+            else breakMagicPickaxe(event.getPlayer(), item);
         }
     }
 
@@ -448,14 +518,16 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
     public void blockVanillaAnvilRepair(PrepareAnvilEvent event) {
         ItemStack first = event.getInventory().getFirstItem();
         ItemStack second = event.getInventory().getSecondItem();
-        if (isMagicPickaxe(first) || isMagicPickaxe(second)) {
+        if (isMagicTool(first) || isMagicTool(second)) {
             event.setResult(null);
         }
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (!command.getName().equalsIgnoreCase("naprawkilof")) return false;
+        boolean axeCommand = command.getName().equalsIgnoreCase("naprawsiekiere");
+        boolean pickaxeCommand = command.getName().equalsIgnoreCase("naprawkilof");
+        if (!axeCommand && !pickaxeCommand) return false;
 
         if (!(sender instanceof Player player)) {
             sender.sendMessage("Ta komenda jest tylko dla graczy.");
@@ -463,8 +535,14 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         }
 
         ItemStack item = player.getInventory().getItemInMainHand();
-        if (!isMagicPickaxe(item)) {
-            player.sendMessage(ChatColor.RED + "Musisz trzymac MAGICZNY KILOF w rece.");
+        boolean correctTool = axeCommand ? isMagicAxe(item) : isMagicPickaxe(item);
+
+        if (!correctTool) {
+            player.sendMessage(
+                    ChatColor.RED + "Musisz trzymac "
+                            + (axeCommand ? "MAGICZNA SIEKIERE" : "MAGICZNY KILOF")
+                            + " w rece."
+            );
             return true;
         }
 
@@ -473,13 +551,17 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
                 ? Math.max(0, damageable.getDamage())
                 : 0;
 
-        if (!isBrokenMagicPickaxe(item) && currentDamage <= 0) {
-            player.sendMessage(ChatColor.YELLOW + "Ten MAGICZNY KILOF ma juz pelna wytrzymalosc.");
+        boolean broken = axeCommand
+                ? isBrokenMagicAxe(item)
+                : isBrokenMagicPickaxe(item);
+
+        if (!broken && currentDamage <= 0) {
+            player.sendMessage(
+                    ChatColor.YELLOW + "To narzedzie ma juz pelna wytrzymalosc."
+            );
             return true;
         }
 
-        // Cena jest stala niezaleznie od tego, czy brakuje 1 durability,
-        // czy kilof jest kompletnie zniszczony.
         int emeraldCost = 32;
         int levelCost = 30;
 
@@ -499,8 +581,14 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         player.setLevel(player.getLevel() - levelCost);
 
         ItemMeta meta = item.getItemMeta();
-        meta.getPersistentDataContainer().set(magicPickaxeKey, PersistentDataType.BYTE, (byte) 1);
-        meta.getPersistentDataContainer().remove(brokenPickaxeKey);
+        if (axeCommand) {
+            meta.getPersistentDataContainer().set(magicAxeKey, PersistentDataType.BYTE, (byte) 1);
+            meta.getPersistentDataContainer().remove(brokenAxeKey);
+        } else {
+            meta.getPersistentDataContainer().set(magicPickaxeKey, PersistentDataType.BYTE, (byte) 1);
+            meta.getPersistentDataContainer().remove(brokenPickaxeKey);
+        }
+
         if (meta instanceof Damageable damageable) damageable.setDamage(0);
         meta.lore(new ArrayList<Component>());
         item.setItemMeta(meta);
@@ -509,7 +597,8 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         player.updateInventory();
         player.playSound(player.getLocation(), Sound.BLOCK_ANVIL_USE, 1.0F, 1.15F);
         player.sendTitle(
-                ChatColor.GREEN + "" + ChatColor.BOLD + "KILOF NAPRAWIONY",
+                ChatColor.GREEN + "" + ChatColor.BOLD
+                        + (axeCommand ? "SIEKIERA NAPRAWIONA" : "KILOF NAPRAWIONY"),
                 ChatColor.GRAY + "Koszt: " + ChatColor.GREEN + emeraldCost + " emeraldow"
                         + ChatColor.DARK_GRAY + " + " + ChatColor.GOLD + levelCost + " lvli",
                 5,
@@ -519,8 +608,24 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         return true;
     }
 
-    private int price() {
-        return Math.max(1, plugin.getConfig().getInt("safe-zone-trader.magic-pickaxe-price-diamonds", 32));
+    private int pickaxePrice() {
+        return Math.max(
+                1,
+                plugin.getConfig().getInt(
+                        "safe-zone-trader.magic-pickaxe-price-diamonds",
+                        32
+                )
+        );
+    }
+
+    private int axePrice() {
+        return Math.max(
+                1,
+                plugin.getConfig().getInt(
+                        "safe-zone-trader.magic-axe-price-diamonds",
+                        32
+                )
+        );
     }
 
     private int count(Player player, Material material) {
