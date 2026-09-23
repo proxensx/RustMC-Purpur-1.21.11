@@ -48,6 +48,7 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
     private final NamespacedKey hologramKey;
     private final NamespacedKey magicPickaxeKey;
     private final NamespacedKey brokenPickaxeKey;
+    private final NamespacedKey magicPickaxeLevelKey;
     private final NamespacedKey magicAxeKey;
     private final NamespacedKey brokenAxeKey;
 
@@ -60,6 +61,7 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         this.hologramKey = new NamespacedKey(plugin, "safezone_trader_hologram");
         this.magicPickaxeKey = new NamespacedKey(plugin, "magic_pickaxe");
         this.brokenPickaxeKey = new NamespacedKey(plugin, "magic_pickaxe_broken");
+        this.magicPickaxeLevelKey = new NamespacedKey(plugin, "magic_pickaxe_level");
         this.magicAxeKey = new NamespacedKey(plugin, "magic_axe");
         this.brokenAxeKey = new NamespacedKey(plugin, "magic_axe_broken");
     }
@@ -195,9 +197,10 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         ItemStack pickaxe = createMagicPickaxe();
         ItemMeta pickaxeMeta = pickaxe.getItemMeta();
         List<Component> pickaxeLore = new ArrayList<Component>();
+        pickaxeLore.add(Text.mini("<gray>Poziom: <aqua><bold>1</bold></aqua></gray>"));
         pickaxeLore.add(Text.mini("<gray>Efficiency <light_purple>VI</light_purple></gray>"));
         pickaxeLore.add(Text.mini("<gray>Unbreaking <white>I</white></gray>"));
-        pickaxeLore.add(Text.mini("<gray>Fortune <aqua>I</aqua></gray>"));
+        pickaxeLore.add(Text.mini("<gray>Fortune <dark_gray>brak</dark_gray></gray>"));
         pickaxeLore.add(Component.empty());
         pickaxeLore.add(Text.mini("<gray>Cena: <aqua><bold>" + pickaxePrice + "x DIAMENT</bold></aqua></gray>"));
         pickaxeLore.add(Text.mini("<yellow>Kliknij, aby kupic</yellow>"));
@@ -272,14 +275,109 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
     public ItemStack createMagicPickaxe() {
         ItemStack item = new ItemStack(Material.NETHERITE_PICKAXE);
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(Text.mini("<gradient:#a855f7:#22d3ee><bold>MAGICZNY KILOF</bold></gradient>"));
-        meta.addEnchant(Enchantment.EFFICIENCY, 6, true);
-        meta.addEnchant(Enchantment.UNBREAKING, 1, true);
-        meta.addEnchant(Enchantment.FORTUNE, 1, true);
         meta.getPersistentDataContainer().set(magicPickaxeKey, PersistentDataType.BYTE, (byte) 1);
+        meta.getPersistentDataContainer().set(magicPickaxeLevelKey, PersistentDataType.INTEGER, 1);
         meta.getPersistentDataContainer().remove(brokenPickaxeKey);
         item.setItemMeta(meta);
+
+        applyMagicPickaxeLevel(item, 1);
         return item;
+    }
+
+    public int getMagicPickaxeLevel(ItemStack item) {
+        if (!isMagicPickaxe(item) || !item.hasItemMeta()) return 0;
+
+        Integer level = item.getItemMeta().getPersistentDataContainer().get(
+                magicPickaxeLevelKey,
+                PersistentDataType.INTEGER
+        );
+
+        if (level == null) return 1;
+        return Math.max(1, Math.min(6, level.intValue()));
+    }
+
+    /**
+     * Naklada statystyki wynikajace z poziomu bez ruszania durability.
+     * LVL 1: Eff VI, Unbreaking I, brak Fortune
+     * LVL 2: Fortune I
+     * LVL 3: Unbreaking II
+     * LVL 4: Fortune II
+     * LVL 5: Unbreaking III
+     * LVL 6: Fortune III + opis MAX
+     */
+    public void applyMagicPickaxeLevel(ItemStack item, int requestedLevel) {
+        if (item == null || item.getType() != Material.NETHERITE_PICKAXE || !item.hasItemMeta()) return;
+
+        int level = Math.max(1, Math.min(6, requestedLevel));
+        ItemMeta meta = item.getItemMeta();
+
+        meta.getPersistentDataContainer().set(magicPickaxeKey, PersistentDataType.BYTE, (byte) 1);
+        meta.getPersistentDataContainer().set(magicPickaxeLevelKey, PersistentDataType.INTEGER, level);
+
+        meta.removeEnchant(Enchantment.EFFICIENCY);
+        meta.removeEnchant(Enchantment.UNBREAKING);
+        meta.removeEnchant(Enchantment.FORTUNE);
+
+        meta.addEnchant(Enchantment.EFFICIENCY, 6, true);
+
+        int unbreaking = level >= 5 ? 3 : (level >= 3 ? 2 : 1);
+        int fortune = level >= 6 ? 3 : (level >= 4 ? 2 : (level >= 2 ? 1 : 0));
+
+        meta.addEnchant(Enchantment.UNBREAKING, unbreaking, true);
+        if (fortune > 0) {
+            meta.addEnchant(Enchantment.FORTUNE, fortune, true);
+        }
+
+        if (level >= 6) {
+            meta.displayName(Text.mini(
+                    "<gradient:#fde047:#22d3ee><bold>MAGICZNY KILOF</bold></gradient>"
+                            + "<dark_gray> | </dark_gray><yellow><bold>LVL: 6</bold></yellow>"
+            ));
+
+            if (!isBrokenMagicPickaxe(item)) {
+                List<Component> lore = new ArrayList<Component>();
+                lore.add(Text.mini("<gradient:#fde047:#22d3ee><bold>LEVEL MAKSYMALNY</bold></gradient>"));
+                lore.add(Text.mini("<gray>Fortune III <dark_gray>•</dark_gray> Unbreaking III</gray>"));
+                meta.lore(lore);
+            }
+
+            // W vanilla nie da sie zwiekszyc intensywnosci glintu ponad normalny
+            // enchant-glint bez resource packa. Wymuszamy go jednak stale.
+            try {
+                meta.getClass()
+                        .getMethod("setEnchantmentGlintOverride", Boolean.class)
+                        .invoke(meta, Boolean.TRUE);
+            } catch (Throwable ignored) {
+            }
+        } else {
+            meta.displayName(Text.mini(
+                    "<gradient:#a855f7:#22d3ee><bold>MAGICZNY KILOF</bold></gradient>"
+                            + "<dark_gray> | </dark_gray><aqua><bold>LVL: " + level + "</bold></aqua>"
+            ));
+
+            if (!isBrokenMagicPickaxe(item)) {
+                meta.lore(null);
+            }
+
+            try {
+                meta.getClass()
+                        .getMethod("setEnchantmentGlintOverride", Boolean.class)
+                        .invoke(meta, (Object) null);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        item.setItemMeta(meta);
+    }
+
+    public boolean upgradeMagicPickaxe(ItemStack item) {
+        if (!isMagicPickaxe(item) || isBrokenMagicPickaxe(item)) return false;
+
+        int level = getMagicPickaxeLevel(item);
+        if (level >= 6) return false;
+
+        applyMagicPickaxeLevel(item, level + 1);
+        return true;
     }
 
     public ItemStack createMagicAxe() {
@@ -301,11 +399,16 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         Byte tag = meta.getPersistentDataContainer().get(magicPickaxeKey, PersistentDataType.BYTE);
         if (tag != null && tag == (byte) 1) return true;
 
-        // Migracja kilofow kupionych przed dodaniem PDC.
-        return java.util.Objects.equals(
+        // Migracja kilofow kupionych przed dodaniem PDC / leveli.
+        if (java.util.Objects.equals(
                 meta.displayName(),
                 Text.mini("<gradient:#a855f7:#22d3ee><bold>MAGICZNY KILOF</bold></gradient>")
-        );
+        )) {
+            return true;
+        }
+
+        String legacyName = ChatColor.stripColor(meta.getDisplayName());
+        return legacyName != null && legacyName.startsWith("MAGICZNY KILOF");
     }
 
     public boolean isMagicAxe(ItemStack item) {
@@ -346,8 +449,10 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
     public void breakMagicPickaxe(Player player, ItemStack item) {
         if (player == null || !isMagicPickaxe(item)) return;
 
+        int level = getMagicPickaxeLevel(item);
         ItemMeta meta = item.getItemMeta();
         meta.getPersistentDataContainer().set(magicPickaxeKey, PersistentDataType.BYTE, (byte) 1);
+        meta.getPersistentDataContainer().set(magicPickaxeLevelKey, PersistentDataType.INTEGER, Math.max(1, level));
         meta.getPersistentDataContainer().set(brokenPickaxeKey, PersistentDataType.BYTE, (byte) 1);
 
         if (meta instanceof Damageable damageable) {
@@ -439,9 +544,9 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
             damageable.setDamage(Math.max(0, max - clamped));
         }
 
-        // Usuwamy tylko lore stanu "ZNISZCZONY"; Magiczny Kilof bazowo nie ma lore.
         meta.lore(null);
         item.setItemMeta(meta);
+        applyMagicPickaxeLevel(item, getMagicPickaxeLevel(item));
         player.getInventory().setItemInMainHand(item);
         player.updateInventory();
     }
@@ -592,6 +697,10 @@ public final class SafeZoneTraderManager implements Listener, CommandExecutor {
         if (meta instanceof Damageable damageable) damageable.setDamage(0);
         meta.lore(new ArrayList<Component>());
         item.setItemMeta(meta);
+
+        if (pickaxeCommand) {
+            applyMagicPickaxeLevel(item, getMagicPickaxeLevel(item));
+        }
 
         player.getInventory().setItemInMainHand(item);
         player.updateInventory();
