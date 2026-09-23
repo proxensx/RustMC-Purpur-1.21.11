@@ -176,14 +176,19 @@ public final class DropManager implements Listener, CommandExecutor {
 
         double four = plugin.getConfig().getDouble("gas-station.shards-four-chance", 0.06D);
         double two = plugin.getConfig().getDouble("gas-station.shards-two-chance", 0.20D);
-        inv.setItem(30, item(Material.ECHO_SHARD, ChatColor.LIGHT_PURPLE + "ODLAMEK x2",
-                Arrays.asList(ChatColor.GRAY + "Szansa na dodatkowy drop: "
+        ItemStack doubleShards = item(Material.ECHO_SHARD, ChatColor.LIGHT_PURPLE + "ODLAMEK",
+                Arrays.asList(ChatColor.GRAY + "Szansa na 2 sztuki: "
                         + ChatColor.YELLOW + formatChance(two),
-                        ChatColor.DARK_GRAY + "Tylko jedno bonusowe losowanie.")));
-        inv.setItem(32, item(Material.ECHO_SHARD, ChatColor.LIGHT_PURPLE + "ODLAMEK x4",
-                Arrays.asList(ChatColor.GRAY + "Szansa na dodatkowy drop: "
+                        ChatColor.DARK_GRAY + "Tylko jedno bonusowe losowanie."));
+        doubleShards.setAmount(2);
+        inv.setItem(30, doubleShards);
+
+        ItemStack quadrupleShards = item(Material.ECHO_SHARD, ChatColor.LIGHT_PURPLE + "ODLAMEK",
+                Arrays.asList(ChatColor.GRAY + "Szansa na 4 sztuki: "
                         + ChatColor.YELLOW + formatChance(four),
-                        ChatColor.DARK_GRAY + "Wynik x4 ma pierwszenstwo przed x2.")));
+                        ChatColor.DARK_GRAY + "Wynik 4 szt. ma pierwszenstwo."));
+        quadrupleShards.setAmount(4);
+        inv.setItem(32, quadrupleShards);
         inv.setItem(49, item(Material.ARROW, ChatColor.RED + "Powrot",
                 Arrays.asList(ChatColor.GRAY + "Wroc do kategorii dropu.")));
         player.openInventory(inv);
