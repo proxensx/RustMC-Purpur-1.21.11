@@ -365,9 +365,10 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
     }
 
     /**
-     * Viewer-aware BELOW_NAME. Na scoreboardzie konkretnego gracza nie
-     * ustawiamy score dla JEGO WLASNEGO nicku, wiec w F5 nie widzi nad soba
-     * "980 Ranking", ale wszyscy inni gracze nadal go widza.
+     * Native BELOW_NAME musi miec prawdziwy score kazdego gracza rowniez
+     * na jego wlasnym scoreboardzie. Samo resetScores(viewer) powodowalo,
+     * ze klient w F5 wyswietlal falszywe "0 Ranking" nad swoim nickiem.
+     * Wlasny wynik jest zawsze widoczny rowniez w /ranking i TAB.
      */
     public void applyBelowName(Scoreboard board, Player viewer) {
         if (board == null) return;
@@ -382,12 +383,6 @@ public final class RankingManager implements Listener, CommandExecutor, TabCompl
         objective.numberFormat(NumberFormat.styled(Style.style(NamedTextColor.WHITE)));
 
         for (Player target : Bukkit.getOnlinePlayers()) {
-            if (viewer != null
-                    && target.getUniqueId().equals(viewer.getUniqueId())) {
-                board.resetScores(target.getName());
-                continue;
-            }
-
             Stat targetStat = stat(target);
             objective.getScore(target.getName()).setScore(targetStat.rating);
         }
