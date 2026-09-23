@@ -46,6 +46,7 @@ public final class RustBuildPlugin extends JavaPlugin {
     private EscapeManager escape;
     private RaidCharges raidCharges;
     private ToolCupboardManager cupboards;
+    private NewPlayerProtectionManager newPlayerProtection;
     private WaypointManager waypoints;
     private SafeZoneManager safeZone;
     private SpawnManager spawns;
@@ -91,6 +92,9 @@ public final class RustBuildPlugin extends JavaPlugin {
         cupboards.load();
         cupboards.startTerritoryHud();
         getServer().getPluginManager().registerEvents(cupboards, this);
+
+        newPlayerProtection = new NewPlayerProtectionManager(this);
+        getServer().getPluginManager().registerEvents(newPlayerProtection, this);
 
         // Lekki, per-player system waypointow. SAFE ZONE jest widoczny zawsze,
         // a waypoint Szafy gracz ustawia klikajac ja w /szafy.
@@ -193,6 +197,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         runtimeCommands.register("kit", Arrays.asList("kits", "zestawy"), null, "Zestawy", kits, null, true);
         runtimeCommands.register("szafy", Arrays.asList("szafa"), null, "Lista autoryzowanych szaf", cupboards, null, true);
         runtimeCommands.register("waypoint", Arrays.asList("waypoints"), null, "Ustawienia waypointow", waypoints, null, true);
+        runtimeCommands.register("ochrona", Collections.<String>emptyList(), null, "Ochrona nowego gracza", newPlayerProtection, null, true);
 
         getServer().getPluginManager().registerEvents(new UnknownCommandListener(this), this);
         getServer().getPluginManager().registerEvents(new ServerCommandListener(this), this);
@@ -229,6 +234,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         if (sleepers != null) sleepers.close();
         if (kits != null) kits.save();
         if (safeZoneTrader != null) safeZoneTrader.close();
+        if (newPlayerProtection != null) newPlayerProtection.close();
         if (runtimeCommands != null) runtimeCommands.close();
         if (commandTabBlocker != null) commandTabBlocker.removeOnlinePlayers();
         if (waypoints != null) waypoints.close();
@@ -258,6 +264,10 @@ public final class RustBuildPlugin extends JavaPlugin {
 
     public ToolCupboardManager cupboards() {
         return cupboards;
+    }
+
+    public NewPlayerProtectionManager newPlayerProtection() {
+        return newPlayerProtection;
     }
 
     public WaypointManager waypoints() {
