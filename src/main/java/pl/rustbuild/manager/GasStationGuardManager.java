@@ -1,41 +1,84 @@
 package pl.rustbuild.manager;
 
+import com.destroystokyo.paper.SkinParts;
+import com.destroystokyo.paper.profile.PlayerProfile;
+import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.potion.PotionEffect;
-import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 import pl.rustbuild.RustBuildPlugin;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
- * Four genuine humanoid AI guards in diamond armour.
- * This uses vanilla Zombie AI rather than pretending to spawn player-skinned NPCs.
+ * Four PLAYER-MODEL guards with configurable real player skins. No zombie
+ * model, no invisible zombie passenger and no external NPC plugin.
+ *
+ * Paper 1.21.11 Mannequin already supports player skins, real equipment,
+ * physics, health and damage (RustMC uses it for sleepers). Mannequins do NOT
+ * have vanilla navigation or combat AI, so patrol/chase/return/melee are
+ * implemented here by a short synchronous scheduler task.
  */
 public final class GasStationGuardManager implements Listener {
-    private static final int[][] POSITIONS = {{-29, 12}, {-8, 11}, {29, 12}, {30, -15}};
+    private static final int[][] POSITIONS = {
+            {-29, 12}, {-8, 11}, {29, 12}, {30, -15}
+    };
+    private static final String[] DEFAULT_SKINS = {
+            "Notch", "jeb_", "Dinnerbone", "Grumm"
+    };
+
     private final RustBuildPlugin plugin;
     private final NamespacedKey guardKey;
-    private final Map<Integer, Zombie> guards = new HashMap<>();
+    private final Map<Integer, Guard> guards = new HashMap<>();
     private final Map<Integer, Long> respawnAt = new HashMap<>();
+    private final Map<UUID, UUID> lastAttacker = new HashMap<>();
+    private final Map<Integer, PlayerProfile> skinProfiles = new HashMap<>();
+    private final Map<Integer, String> skinNames = new HashMap<>();
     private BukkitTask task;
     private boolean spawning;
+    private int pulses;
+
+    private static final class Guard {
+        final int slot;
+        final Mannequin mannequin;
+        final Location home;
+        UUID target;
+        long nextAttackAt;
+        double lastX;
+        double lastZ;
+        int stuckPulses;
+
+        Guard(int slot, Mannequin mannequin, Location home) {
+            this.slot = slot;
+            this.mannequin = mannequin;
+            this.home = home;
+            this.lastX = home.getX();
+            this.lastZ = home.getZ();
+        }
+    }
 
     public GasStationGuardManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
@@ -43,33 +86,99 @@ public final class GasStationGuardManager implements Listener {
     }
 
     public boolean isGuard(Entity entity) {
-        return entity instanceof Zombie && entity.getPersistentDataContainer()
-                .has(guardKey, PersistentDataType.INTEGER);
+        return entity instanceof Mannequin
+                && entity.getPersistentDataContainer().has(
+                        guardKey, PersistentDataType.INTEGER);
     }
 
-    /** CreatureSpawnEvent can fire before the spawn consumer sets the PDC. */
+    /**
+     * Spawn cancellation listener can run before the spawn consumer sets PDC.
+     * Mannequins are already exempted by NoMobSpawnListener, but keep this
+     * method for the existing integration.
+     */
     public boolean isSpawningGuard(Entity entity) {
-        return spawning && entity instanceof Zombie && plugin.gasStation() != null
-                && plugin.gasStation().isNearMonument(entity.getLocation());
+        return spawning && entity instanceof Mannequin;
     }
 
     public void start() {
         if (task != null) return;
-        World world = world();
-        if (world != null) {
+
+        // Remove old Zombie guards from previous builds as well as duplicate
+        // mannequins left loaded after a crash/reload.
+        for (World world : Bukkit.getWorlds()) {
             for (Zombie zombie : world.getEntitiesByClass(Zombie.class)) {
-                if (isGuard(zombie)) zombie.remove();
+                if (zombie.getPersistentDataContainer().has(guardKey,
+                        PersistentDataType.INTEGER)) zombie.remove();
+            }
+            for (Mannequin mannequin : world.getEntitiesByClass(Mannequin.class)) {
+                if (isGuard(mannequin)) mannequin.remove();
             }
         }
-        task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 40L, 10L);
+
+        loadSkins();
+        task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 40L, 2L);
     }
 
     private World world() {
-        return Bukkit.getWorld(plugin.getConfig().getString("gas-station.world", "world"));
+        return Bukkit.getWorld(plugin.getConfig().getString(
+                "gas-station.world", "world"));
+    }
+
+    private void loadSkins() {
+        List<String> configured = plugin.getConfig().getStringList(
+                "gas-station.guards.skin-usernames");
+        for (int slot = 0; slot < POSITIONS.length; slot++) {
+            String name = configured.size() > slot
+                    ? configured.get(slot).trim() : DEFAULT_SKINS[slot];
+            if (name.isEmpty()) name = DEFAULT_SKINS[slot];
+            final int index = slot;
+            skinNames.put(index, name);
+            try {
+                PlayerProfile initial = Bukkit.createProfile(name);
+                if (initial.hasTextures()) skinProfiles.put(index, initial);
+
+                // Mojang skin lookup is asynchronous: never block the server
+                // thread on profile.complete() or CompletableFuture#get().
+                initial.update().whenComplete((updated, error) -> {
+                    if (error != null) {
+                        plugin.getLogger().warning(
+                                "Nie udalo sie pobrac skina ochroniarza " + name
+                                        + ": " + error.getMessage());
+                        return;
+                    }
+                    if (updated == null || updated.getTextures().getSkin() == null
+                            || !plugin.isEnabled()) return;
+                    try {
+                        Bukkit.getScheduler().runTask(plugin, () -> {
+                            PlayerProfile complete = Bukkit.createProfile(
+                                    updated.getUniqueId(), updated.getName());
+                            complete.setTextures(updated.getTextures());
+                            skinProfiles.put(index, complete);
+                            Guard current = guards.get(index);
+                            if (current != null && current.mannequin.isValid()) {
+                                applyProfile(current.mannequin, complete);
+                            }
+                        });
+                    } catch (IllegalStateException ignored) {
+                        // Plugin disabled while async profile lookup completed.
+                    }
+                });
+            } catch (IllegalArgumentException ex) {
+                plugin.getLogger().warning(
+                        "Nieprawidlowy nick skina ochroniarza: " + name);
+            }
+        }
+    }
+
+    private void applyProfile(Mannequin mannequin, PlayerProfile profile) {
+        if (profile == null || !profile.hasTextures()) return;
+        mannequin.setProfile(ResolvableProfile.resolvableProfile(profile));
+        mannequin.setSkinParts(SkinParts.allParts());
     }
 
     private void tick() {
         if (plugin.gasStation() == null || !plugin.gasStation().isEnabled()) return;
+
         if (!plugin.getConfig().getBoolean("gas-station.guards.enabled", true)) {
             removeAll();
             return;
@@ -80,72 +189,117 @@ public final class GasStationGuardManager implements Listener {
         GasStationLocator.Site site = GasStationLocator.locate(world.getSeed());
         if (!world.isChunkLoaded(site.x() >> 4, site.z() >> 4)) return;
 
-        boolean playerNearby = false;
+        boolean nearby = false;
         for (Player player : world.getPlayers()) {
             double dx = player.getLocation().getX() - site.x();
             double dz = player.getLocation().getZ() - site.z();
             if (dx * dx + dz * dz <= 105.0D * 105.0D) {
-                playerNearby = true;
+                nearby = true;
                 break;
             }
         }
-        if (!playerNearby) return;
+        if (!nearby) return;
 
+        pulses++;
         long now = System.currentTimeMillis();
         for (int slot = 0; slot < POSITIONS.length; slot++) {
             int gx = site.x() + POSITIONS[slot][0];
             int gz = site.z() + POSITIONS[slot][1];
             if (!world.isChunkLoaded(gx >> 4, gz >> 4)) continue;
 
-            Zombie guard = guards.get(slot);
-            if (guard == null || !guard.isValid() || guard.isDead()) {
+            Guard guard = guards.get(slot);
+            if (guard == null || !guard.mannequin.isValid()
+                    || guard.mannequin.isDead()) {
                 guards.remove(slot);
-                if (now >= respawnAt.getOrDefault(slot, 0L)) spawn(world, gx, gz, slot);
-                continue;
-            }
-
-            double homeX = gx + 0.5D - guard.getLocation().getX();
-            double homeZ = gz + 0.5D - guard.getLocation().getZ();
-            double homeDistSq = homeX * homeX + homeZ * homeZ;
-            if (homeDistSq > 29.0D * 29.0D) {
-                guard.setTarget(null);
-                guard.teleport(new Location(world, gx + 0.5D,
-                        world.getHighestBlockYAt(gx, gz) + 1.0D, gz + 0.5D));
-                continue;
-            }
-
-            Player oldTarget = guard.getTarget() instanceof Player player ? player : null;
-            if (oldTarget != null && (!inside(oldTarget.getLocation(), site)
-                    || oldTarget.getGameMode() == org.bukkit.GameMode.CREATIVE
-                    || oldTarget.getGameMode() == org.bukkit.GameMode.SPECTATOR)) {
-                guard.setTarget(null);
-                oldTarget = null;
-            }
-            if (homeDistSq > 20.0D * 20.0D) {
-                guard.setTarget(null);
-                Vector v = new Vector(homeX, 0.0D, homeZ);
-                if (v.lengthSquared() > 0.001D) {
-                    v.normalize().multiply(0.23D).setY(guard.getVelocity().getY());
-                    guard.setVelocity(v);
+                if (now >= respawnAt.getOrDefault(slot, 0L)) {
+                    spawn(world, gx, gz, slot);
                 }
                 continue;
             }
-            if (oldTarget != null) continue;
-
-            Player nearest = null;
-            double bestDistance = 21.0D * 21.0D;
-            for (Player player : world.getPlayers()) {
-                if (!inside(player.getLocation(), site)
-                        || player.getGameMode() == org.bukkit.GameMode.CREATIVE
-                        || player.getGameMode() == org.bukkit.GameMode.SPECTATOR) continue;
-                double dist = player.getLocation().distanceSquared(guard.getLocation());
-                if (dist < bestDistance) {
-                    bestDistance = dist;
-                    nearest = player;
-                }
-            }
-            if (nearest != null) guard.setTarget(nearest);
+            updateGuard(guard, site, now);
         }
+    }
+
+    private void updateGuard(Guard guard, GasStationLocator.Site site, long now) {
+        Mannequin entity = guard.mannequin;
+        Location here = entity.getLocation();
+        double homeX = guard.home.getX() - here.getX();
+        double homeZ = guard.home.getZ() - here.getZ();
+        double homeSq = homeX * homeX + homeZ * homeZ;
+
+        if (homeSq > 31.0D * 31.0D) {
+            guard.target = null;
+            entity.teleport(guard.home);
+            guard.stuckPulses = 0;
+            entity.setVelocity(new Vector());
+            return;
+        }
+
+        Player player = guard.target == null ? null : Bukkit.getPlayer(guard.target);
+        if (!validTarget(player, site, entity, 26.0D)
+                || homeSq > 21.0D * 21.0D) {
+            guard.target = null;
+            player = null;
+        }
+
+        if (player == null && homeSq <= 19.0D * 19.0D && pulses % 5 == 0) {
+            player = nearestTarget(entity, site);
+            if (player != null) guard.target = player.getUniqueId();
+        }
+
+        if (player != null) {
+            Location target = player.getLocation();
+            Vector delta = target.toVector().subtract(here.toVector());
+            double horizontalSq = delta.getX() * delta.getX()
+                    + delta.getZ() * delta.getZ();
+            face(entity, delta);
+            if (horizontalSq <= 2.6D * 2.6D
+                    && Math.abs(delta.getY()) <= 2.3D) {
+                stop(entity);
+                if (now >= guard.nextAttackAt && entity.hasLineOfSight(player)) {
+                    guard.nextAttackAt = now + 900L;
+                    player.damage(4.0D, entity);
+                }
+            } else {
+                moveToward(guard, delta, 0.27D);
+            }
+            return;
+        }
+
+        // Target escaped the station: stop chasing and walk back to post.
+        if (homeSq > 2.0D * 2.0D) {
+            Vector home = guard.home.toVector().subtract(here.toVector());
+            face(entity, home);
+            moveToward(guard, home, 0.22D);
+        } else {
+            guard.stuckPulses = 0;
+            stop(entity);
+        }
+    }
+
+    private Player nearestTarget(Mannequin entity, GasStationLocator.Site site) {
+        Player found = null;
+        double best = 18.0D * 18.0D;
+        for (Player player : entity.getWorld().getPlayers()) {
+            if (!validTarget(player, site, entity, 18.0D)) continue;
+            double sq = entity.getLocation().distanceSquared(player.getLocation());
+            if (sq < best) {
+                best = sq;
+                found = player;
+            }
+        }
+        return found;
+    }
+
+    private boolean validTarget(Player player, GasStationLocator.Site site,
+                                Mannequin guard, double range) {
+        if (player == null || !player.isOnline() || player.isDead()
+                || player.getWorld() != guard.getWorld()
+                || player.getGameMode() == GameMode.CREATIVE
+                || player.getGameMode() == GameMode.SPECTATOR
+                || !inside(player.getLocation(), site)) return false;
+        return guard.getLocation().distanceSquared(player.getLocation())
+                <= range * range;
     }
 
     private boolean inside(Location location, GasStationLocator.Site site) {
@@ -154,41 +308,113 @@ public final class GasStationGuardManager implements Listener {
                 && Math.abs(location.getZ() - site.z()) <= 30.0D;
     }
 
+    private void moveToward(Guard guard, Vector delta, double speed) {
+        Mannequin entity = guard.mannequin;
+        double horizontal = Math.hypot(delta.getX(), delta.getZ());
+        if (horizontal < 0.1D) {
+            stop(entity);
+            return;
+        }
+
+        double vx = delta.getX() / horizontal * speed;
+        double vz = delta.getZ() / horizontal * speed;
+        Location here = entity.getLocation();
+        double moved = (here.getX() - guard.lastX) * (here.getX() - guard.lastX)
+                + (here.getZ() - guard.lastZ) * (here.getZ() - guard.lastZ);
+        guard.stuckPulses = moved < 0.001D
+                ? Math.min(180, guard.stuckPulses + 1) : 0;
+        guard.lastX = here.getX();
+        guard.lastZ = here.getZ();
+
+        // Keep vanilla collision/gravity. Jump over one-block obstacles.
+        Location ahead = here.clone().add(vx * 3.0D, 0.05D, vz * 3.0D);
+        boolean obstacle = ahead.getBlock().getType().isSolid();
+        if (obstacle && entity.isOnGround()) {
+            // Sidestep a two-block wall instead of pushing through it.
+            if (ahead.clone().add(0, 1, 0).getBlock().getType().isSolid()) {
+                double sideX = -vz;
+                double sideZ = vx;
+                Location side = here.clone().add(sideX * 3.0D, 0, sideZ * 3.0D);
+                if (!side.getBlock().getType().isSolid()) {
+                    vx = sideX;
+                    vz = sideZ;
+                }
+            }
+        }
+        double y = entity.getVelocity().getY();
+        if ((obstacle || guard.stuckPulses > 12)
+                && entity.isOnGround()) y = 0.43D;
+        entity.setVelocity(new Vector(vx, y, vz));
+
+        // Return-home recovery only; never teleport toward a player.
+        if (guard.target == null && guard.stuckPulses > 85) {
+            entity.teleport(guard.home);
+            guard.stuckPulses = 0;
+        }
+    }
+
+    private void face(Mannequin entity, Vector direction) {
+        if (pulses % 3 != 0) return;
+        float yaw = (float) Math.toDegrees(
+                Math.atan2(-direction.getX(), direction.getZ()));
+        entity.setRotation(yaw, 0.0F);
+    }
+
+    private void stop(Mannequin entity) {
+        Vector velocity = entity.getVelocity();
+        entity.setVelocity(new Vector(0.0D, velocity.getY(), 0.0D));
+    }
+
     private void spawn(World world, int x, int z, int slot) {
-        Location at = new Location(world, x + 0.5D,
+        Location home = new Location(world, x + 0.5D,
                 world.getHighestBlockYAt(x, z) + 1.0D, z + 0.5D);
         spawning = true;
         try {
-            Zombie zombie = world.spawn(at, Zombie.class, entity -> {
-                entity.getPersistentDataContainer().set(guardKey, PersistentDataType.INTEGER, slot);
-                entity.setBaby(false);
-                entity.setAI(true);
-                entity.setCanPickupItems(false);
+            Mannequin mannequin = world.spawn(home, Mannequin.class, entity -> {
+                entity.getPersistentDataContainer().set(
+                        guardKey, PersistentDataType.INTEGER, slot);
+                entity.setGravity(true);
+                entity.setCollidable(true);
+                entity.setImmovable(false);
                 entity.setRemoveWhenFarAway(false);
                 entity.setPersistent(false);
+                entity.setCanPickupItems(false);
+                entity.setDescription(null);
                 entity.setCustomName(ChatColor.RED + "[STACJA] "
                         + ChatColor.GOLD + "Ochroniarz " + (slot + 1));
                 entity.setCustomNameVisible(true);
-                entity.addPotionEffect(new PotionEffect(
-                        PotionEffectType.FIRE_RESISTANCE, Integer.MAX_VALUE, 0, false, false));
+                entity.setSkinParts(SkinParts.allParts());
+                applyProfile(entity, skinProfiles.get(slot));
 
-                EntityEquipment eq = entity.getEquipment();
-                if (eq != null) {
-                    eq.setHelmet(new ItemStack(Material.DIAMOND_HELMET));
-                    eq.setChestplate(new ItemStack(Material.DIAMOND_CHESTPLATE));
-                    eq.setLeggings(new ItemStack(Material.DIAMOND_LEGGINGS));
-                    eq.setBoots(new ItemStack(Material.DIAMOND_BOOTS));
-                    eq.setItemInMainHand(new ItemStack(Material.DIAMOND_SWORD));
-                    eq.setHelmetDropChance(0.0F);
-                    eq.setChestplateDropChance(0.0F);
-                    eq.setLeggingsDropChance(0.0F);
-                    eq.setBootsDropChance(0.0F);
-                    eq.setItemInMainHandDropChance(0.0F);
+                AttributeInstance maxHp = entity.getAttribute(Attribute.MAX_HEALTH);
+                if (maxHp != null) maxHp.setBaseValue(40.0D);
+                entity.setHealth(40.0D);
+
+                EntityEquipment equipment = entity.getEquipment();
+                if (equipment != null) {
+                    equipment.setHelmet(new ItemStack(Material.DIAMOND_HELMET));
+                    equipment.setChestplate(new ItemStack(Material.DIAMOND_CHESTPLATE));
+                    equipment.setLeggings(new ItemStack(Material.DIAMOND_LEGGINGS));
+                    equipment.setBoots(new ItemStack(Material.DIAMOND_BOOTS));
+                    equipment.setItemInMainHand(new ItemStack(Material.DIAMOND_SWORD));
+                    equipment.setHelmetDropChance(0.0F);
+                    equipment.setChestplateDropChance(0.0F);
+                    equipment.setLeggingsDropChance(0.0F);
+                    equipment.setBootsDropChance(0.0F);
+                    equipment.setItemInMainHandDropChance(0.0F);
                 }
             });
-            guards.put(slot, zombie);
+            guards.put(slot, new Guard(slot, mannequin, home));
         } finally {
             spawning = false;
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onGuardHit(EntityDamageByEntityEvent event) {
+        if (!isGuard(event.getEntity())) return;
+        if (event.getDamager() instanceof Player player) {
+            lastAttacker.put(event.getEntity().getUniqueId(), player.getUniqueId());
         }
     }
 
@@ -205,8 +431,11 @@ public final class GasStationGuardManager implements Listener {
                     * Math.max(20, plugin.getConfig().getInt(
                             "gas-station.guards.respawn-seconds", 180)));
         }
+
+        UUID savedKiller = lastAttacker.remove(event.getEntity().getUniqueId());
         Player killer = event.getEntity().getKiller();
-        if (killer != null) {
+        if (killer == null && savedKiller != null) killer = Bukkit.getPlayer(savedKiller);
+        if (killer != null && killer.isOnline()) {
             ItemStack reward = new ItemStack(Material.GOLDEN_APPLE);
             for (ItemStack overflow : killer.getInventory().addItem(reward).values()) {
                 killer.getWorld().dropItemNaturally(killer.getLocation(), overflow);
@@ -217,8 +446,9 @@ public final class GasStationGuardManager implements Listener {
     }
 
     private void removeAll() {
-        for (Zombie guard : guards.values()) {
-            if (guard != null && guard.isValid()) guard.remove();
+        for (Guard guard : guards.values()) {
+            if (guard.mannequin.isValid()) guard.mannequin.remove();
+            lastAttacker.remove(guard.mannequin.getUniqueId());
         }
         guards.clear();
     }
