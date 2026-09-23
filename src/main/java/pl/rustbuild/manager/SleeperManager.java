@@ -1,5 +1,7 @@
 package pl.rustbuild.manager;
 
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Chunk;
@@ -367,10 +369,17 @@ public final class SleeperManager implements Listener {
 
         for (Sleeper sleeper : new java.util.ArrayList<Sleeper>(sleepers.values())) {
             if (sleeper == null || sleeper.dead) continue;
-            if (sleeper.safeZoneExpireAt <= 0L || sleeper.safeZoneExpireAt > now) continue;
+            if (sleeper.safeZoneExpireAt <= 0L) continue;
 
-            expireSafeZoneSleeper(sleeper);
-            changed = true;
+            if (sleeper.safeZoneExpireAt <= now) {
+                expireSafeZoneSleeper(sleeper);
+                changed = true;
+                continue;
+            }
+
+            // Mannequin ma natywne "description" renderowane dokladnie
+            // pod nickiem, wiec odswiezamy licznik raz na sekunde.
+            updateBodyName(sleeper);
         }
 
         if (changed) save();
@@ -535,8 +544,31 @@ public final class SleeperManager implements Listener {
     private void updateBodyName(Sleeper sleeper) {
         LivingEntity body = findBodyNoSpawn(sleeper);
         if (body == null) return;
+
         body.setCustomName(ChatColor.WHITE + sleeper.name + " " + ChatColor.RED + "OFFLINE");
         body.setCustomNameVisible(true);
+
+        if (body instanceof Mannequin mannequin) {
+            long now = System.currentTimeMillis();
+            if (!sleeper.dead && sleeper.safeZoneExpireAt > now) {
+                long remainingMillis = sleeper.safeZoneExpireAt - now;
+                mannequin.setDescription(
+                        Component.text(
+                                "Umiera za " + formatRemainingTime(remainingMillis),
+                                NamedTextColor.RED
+                        )
+                );
+            } else {
+                mannequin.setDescription(null);
+            }
+        }
+    }
+
+    private String formatRemainingTime(long remainingMillis) {
+        long totalSeconds = Math.max(0L, (remainingMillis + 999L) / 1000L);
+        long minutes = totalSeconds / 60L;
+        long seconds = totalSeconds % 60L;
+        return String.format(java.util.Locale.ROOT, "%02d:%02d", minutes, seconds);
     }
 
     private LivingEntity findBodyNoSpawn(Sleeper sleeper) {
