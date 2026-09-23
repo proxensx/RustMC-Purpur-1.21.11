@@ -856,6 +856,17 @@ public final class BuildListener implements Listener {
         e.setCancelled(true);
 
         /*
+         * MAGICZNY KILOF jest narzedziem do resource node'ow, nie do raidu.
+         * Skalki/drzewa nadal obsluguje RockManager, ale jesli trafimy tutaj,
+         * blok nalezy juz do konstrukcji RustMC i kilof ma zadac DOKLADNIE 0 HP.
+         */
+        if (plugin.safeZoneTrader() != null
+                && plugin.safeZoneTrader().isMagicPickaxe(
+                        p.getInventory().getItemInMainHand())) {
+            return;
+        }
+
+        /*
          * Teraz szukamy konstrukcji, ktora przez
          * TEN KONKRETNY BLOK wolno uszkodzic.
          *
