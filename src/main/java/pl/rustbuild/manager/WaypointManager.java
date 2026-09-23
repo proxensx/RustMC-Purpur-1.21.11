@@ -464,7 +464,7 @@ public final class WaypointManager implements Listener, CommandExecutor {
         int distance = horizontalDistance(player.getLocation(), target);
         int ready = plugin.gasStation().availableChests();
 
-        Component text = Component.text("⛽ ", NamedTextColor.GOLD)
+        Component text = Component.text("◆ ", NamedTextColor.GOLD)
                 .append(Component.text("STACJA BENZYNOWA", NamedTextColor.RED)
                         .decorate(TextDecoration.BOLD))
                 .append(Component.newline())
