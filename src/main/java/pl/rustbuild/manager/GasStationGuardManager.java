@@ -31,6 +31,8 @@ import pl.rustbuild.RustBuildPlugin;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -54,6 +56,7 @@ public final class GasStationGuardManager implements Listener {
     private final NamespacedKey guardKey;
     private final Map<Integer, Guard> guards = new HashMap<>();
     private final Map<Integer, Long> respawnAt = new HashMap<>();
+    private final Set<UUID> insidePlayers = new HashSet<>();
     private final Map<UUID, UUID> lastAttacker = new HashMap<>();
     private final Map<Integer, PlayerProfile> skinProfiles = new HashMap<>();
     private final Map<Integer, String> skinNames = new HashMap<>();
@@ -188,7 +191,24 @@ public final class GasStationGuardManager implements Listener {
         World world = world();
         if (world == null) return;
         GasStationLocator.Site site = GasStationLocator.locate(world.getSeed());
-        if (!world.isChunkLoaded(site.x() >> 4, site.z() >> 4)) return;
+
+        // We notify on entering, independently of which guard chunks are
+        // already loaded. Do NOT require the station's centre chunk to be
+        // loaded: at the edge of a large monument it may be outside view.
+        Set<UUID> currentlyInside = new HashSet<>();
+        for (Player player : world.getPlayers()) {
+            if (!inside(player.getLocation(), site)) continue;
+            currentlyInside.add(player.getUniqueId());
+            if (insidePlayers.add(player.getUniqueId())) {
+                int available = plugin.gasStation().availableChests();
+                player.sendTitle(
+                        ChatColor.GOLD + "" + ChatColor.BOLD + "STACJA BENZYNOWA",
+                        ChatColor.YELLOW + "Dostępne skrzynki: "
+                                + ChatColor.WHITE + available + "/4",
+                        10, 60, 15);
+            }
+        }
+        insidePlayers.retainAll(currentlyInside);
 
         boolean nearby = false;
         for (Player player : world.getPlayers()) {
@@ -366,9 +386,18 @@ public final class GasStationGuardManager implements Listener {
         entity.setVelocity(new Vector(0.0D, velocity.getY(), 0.0D));
     }
 
+    private int stationFloorY(World world) {
+        Location target = plugin.gasStation().stationTarget();
+        if (target != null && target.getWorld() == world) {
+            return target.getBlockY() - 10;
+        }
+        GasStationLocator.Site site = GasStationLocator.locate(world.getSeed());
+        return world.getHighestBlockYAt(site.x(), site.z());
+    }
+
     private void spawn(World world, int x, int z, int slot) {
         Location home = new Location(world, x + 0.5D,
-                world.getHighestBlockYAt(x, z) + 1.0D, z + 0.5D);
+                stationFloorY(world) + 1.0D, z + 0.5D);
         spawning = true;
         try {
             Mannequin mannequin = world.spawn(home, Mannequin.class, entity -> {
@@ -452,6 +481,7 @@ public final class GasStationGuardManager implements Listener {
             lastAttacker.remove(guard.mannequin.getUniqueId());
         }
         guards.clear();
+        insidePlayers.clear();
     }
 
     public void close() {
