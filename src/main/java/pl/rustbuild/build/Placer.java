@@ -1503,6 +1503,18 @@ public final class Placer {
         }
 
         // =====================================================
+        // MONUMENT - NIE STAWIAMY KONSTRUKCJI W OTOCZENIU STACJI
+        // =====================================================
+        if (plugin.gasStation() != null) {
+            for (BlockSpec block : pl.blocks) {
+                if (plugin.gasStation().isNearMonument(w, block.x, block.z)) {
+                    pl.fail("Nie mozesz stawiac struktur blisko monumentu.");
+                    return;
+                }
+            }
+        }
+
+        // =====================================================
         // SCHODY MUSZA MIEC FUNDAMENT
         // =====================================================
 
