@@ -18,10 +18,12 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerItemDamageEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 
@@ -39,6 +41,35 @@ public final class BuildListener implements Listener {
             RustBuildPlugin plugin) {
 
         this.plugin = plugin;
+    }
+
+    // =========================================================
+    // MLOTEK: ZERO PVP + ZERO DURABILITY
+    // =========================================================
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onHammerPvP(EntityDamageByEntityEvent e) {
+        if (!(e.getEntity() instanceof Player victim)) return;
+        if (!(e.getDamager() instanceof Player attacker)) return;
+
+        if (!RustBuildPlugin.isHammer(
+                attacker.getInventory().getItemInMainHand())) {
+            return;
+        }
+
+        e.setCancelled(true);
+        e.setDamage(0.0D);
+
+        ActionBar.send(
+                attacker,
+                ChatColor.RED + "Mlotek nie zadaje obrazen graczom."
+        );
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onHammerDurability(PlayerItemDamageEvent e) {
+        if (!RustBuildPlugin.isHammer(e.getItem())) return;
+        e.setCancelled(true);
     }
 
     // =========================================================
