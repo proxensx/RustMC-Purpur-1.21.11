@@ -8,6 +8,12 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.TextDisplay;
+import org.bukkit.entity.Display;
+import org.bukkit.NamespacedKey;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.scheduler.BukkitTask;
+import pl.rustbuild.util.Text;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -43,11 +49,14 @@ public final class GasStationManager implements Listener {
     private static final int[][] CHEST_OFFSETS = {
             {-19, -11}, {-7, -2}, {-21, -4}, {2, 6}
     };
-    private static final int AREA_X = 36;
-    private static final int AREA_Z = 30;
+    private static final int AREA_X = 44;
+    private static final int AREA_Z = 36;
 
     private final RustBuildPlugin plugin;
     private final Random random = new Random();
+    private final NamespacedKey barrelDisplayKey;
+    private final Map<Integer, TextDisplay> barrelDisplays = new HashMap<>();
+    private BukkitTask barrelDisplayTask;
     private final Map<Integer, Long> nextRefill = new HashMap<>();
     private UUID loadedWorld;
     private Location cachedTarget;
@@ -55,7 +64,9 @@ public final class GasStationManager implements Listener {
 
     public GasStationManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
+        this.barrelDisplayKey = new NamespacedKey(plugin, "station_barrel_display");
         load();
+        startBarrelHolograms();
     }
 
     private World stationWorld() {
@@ -94,6 +105,88 @@ public final class GasStationManager implements Listener {
                 site.z() + 0.5D
         );
         return cachedTarget.clone();
+    }
+
+    private void startBarrelHolograms() {
+        // A crash or reload may have left PDC-tagged displays in loaded chunks.
+        for (World world : Bukkit.getWorlds()) {
+            for (TextDisplay display : world.getEntitiesByClass(TextDisplay.class)) {
+                if (display.getPersistentDataContainer().has(barrelDisplayKey,
+                        PersistentDataType.INTEGER)) display.remove();
+            }
+        }
+        barrelDisplayTask = Bukkit.getScheduler().runTaskTimer(
+                plugin, this::refreshBarrelHolograms, 50L, 20L);
+    }
+
+    private void refreshBarrelHolograms() {
+        if (!plugin.getConfig().getBoolean("gas-station.barrel-holograms", true)
+                || !isEnabled()) {
+            for (TextDisplay display : barrelDisplays.values()) {
+                if (display != null && display.isValid()) display.remove();
+            }
+            barrelDisplays.clear();
+            return;
+        }
+        World world = stationWorld();
+        if (world == null) return;
+        GasStationLocator.Site site = GasStationLocator.locate(world.getSeed());
+        Location target = stationTarget();
+        if (target == null) return;
+
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < CHEST_OFFSETS.length; i++) {
+            int bx = site.x() + CHEST_OFFSETS[i][0];
+            int bz = site.z() + CHEST_OFFSETS[i][1];
+            if (!world.isChunkLoaded(bx >> 4, bz >> 4)
+                    || world.getBlockAt(bx, cachedFloorY + 1, bz).getType() != Material.BARREL) {
+                TextDisplay old = barrelDisplays.remove(i);
+                if (old != null && old.isValid()) old.remove();
+                continue;
+            }
+            TextDisplay display = barrelDisplays.get(i);
+            if (display == null || !display.isValid()) {
+                final int slot = i;
+                Location where = new Location(world, bx + 0.5D,
+                        cachedFloorY + 2.25D, bz + 0.5D);
+                display = world.spawn(where, TextDisplay.class, entity -> {
+                    entity.getPersistentDataContainer().set(barrelDisplayKey,
+                            PersistentDataType.INTEGER, slot);
+                    entity.setPersistent(false);
+                    entity.setInvulnerable(true);
+                    entity.setBillboard(Display.Billboard.CENTER);
+                    entity.setSeeThrough(true);
+                    entity.setShadowed(true);
+                    entity.setDefaultBackground(false);
+                    entity.setBrightness(new Display.Brightness(15, 15));
+                    entity.setViewRange(0.65F);
+                });
+                barrelDisplays.put(i, display);
+            }
+
+            long left = Math.max(0L, nextRefill.getOrDefault(i, 0L) - now);
+            String detail;
+            if (left <= 0L) {
+                detail = "<green><bold>DOSTEPNE</bold></green>";
+            } else {
+                long seconds = (left + 999L) / 1000L;
+                detail = "<yellow>" + (seconds / 3600L) + "h "
+                        + String.format(java.util.Locale.US, "%02d:%02d",
+                        (seconds % 3600L) / 60L, seconds % 60L) + "</yellow>";
+            }
+            display.text(Text.nonItalicMini(
+                    "<gold><bold>BECZKA</bold></gold>\\n" + detail));
+        }
+    }
+
+    public void close() {
+        if (barrelDisplayTask != null) barrelDisplayTask.cancel();
+        barrelDisplayTask = null;
+        for (TextDisplay display : barrelDisplays.values()) {
+            if (display != null && display.isValid()) display.remove();
+        }
+        barrelDisplays.clear();
+        save();
     }
 
     public int availableChests() {
@@ -137,7 +230,7 @@ public final class GasStationManager implements Listener {
             long remainingMinutes = (next - now + 59999L) / 60000L;
             long hours = remainingMinutes / 60L;
             long minutes = remainingMinutes % 60L;
-            player.sendMessage(ChatColor.RED + "Ta skrzynka Stacji Benzynowej odnawia sie za "
+            player.sendMessage(ChatColor.RED + "Ta beczka Stacji Benzynowej odnawia sie za "
                     + ChatColor.YELLOW + (hours > 0 ? hours + "h " : "") + minutes + "min"
                     + ChatColor.RED + ".");
             return;
@@ -157,7 +250,7 @@ public final class GasStationManager implements Listener {
                         + ChatColor.GOLD + "STACJA BENZYNOWA"
                         + ChatColor.DARK_GRAY + "] "
                         + ChatColor.YELLOW + player.getName()
-                        + ChatColor.GRAY + " otworzyl skrzynke ze Stacji Benzynowej!"
+                        + ChatColor.GRAY + " otworzyl beczke ze Stacji Benzynowej!"
         );
     }
 
