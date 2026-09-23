@@ -384,10 +384,12 @@ public final class GasStationGuardManager implements Listener {
 
                     // Apply our small predictable melee bump one tick later,
                     // after the damage pipeline has finished touching velocity.
+                    final Player victim = player;
+                    final Mannequin attacker = entity;
                     Bukkit.getScheduler().runTask(plugin, () -> {
-                        if (player.isOnline() && !player.isDead()
-                                && player.getWorld() == entity.getWorld()) {
-                            applyNaturalKnockback(player, entity);
+                        if (victim.isOnline() && !victim.isDead()
+                                && victim.getWorld() == attacker.getWorld()) {
+                            applyNaturalKnockback(victim, attacker);
                         }
                     });
                 }
