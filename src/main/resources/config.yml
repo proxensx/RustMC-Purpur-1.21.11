@@ -95,8 +95,8 @@ trees:
 # OCHRONA NOWEGO GRACZA
 # ==================================================
 new-player-protection:
-  # Pierwsze wejscie: 5 minut ochrony PvP i blokady wrogich terenow TC.
-  seconds: 300
+  # Pierwsze wejscie: 30 minut ochrony PvP i blokady wrogich terenow TC.
+  seconds: 1800
 
 # ==================================================
 # COMBAT TAG
@@ -174,6 +174,8 @@ sleepers:
   enabled: true
   # HP duszka pozostajacego po wylogowaniu
   hp: 100
+  # Po wylogowaniu wewnatrz Safe Zone duszek umiera po 15 minutach.
+  safe-zone-lifetime-seconds: 900
 
 
 # ==================================================
