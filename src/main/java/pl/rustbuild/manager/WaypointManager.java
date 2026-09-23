@@ -3,10 +3,12 @@ package pl.rustbuild.manager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.command.Command;
@@ -25,6 +27,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
@@ -68,6 +71,9 @@ public final class WaypointManager implements Listener, CommandExecutor {
     private static final float NEAR_SCALE = 1.30F;
 
     private final RustBuildPlugin plugin;
+    private final NamespacedKey waypointMarkerKey;
+    private final NamespacedKey waypointTypeKey;
+    private final NamespacedKey waypointOwnerKey;
 
     private final Map<UUID, Location> cupboardTargets =
             new HashMap<UUID, Location>();
@@ -86,11 +92,20 @@ public final class WaypointManager implements Listener, CommandExecutor {
 
     public WaypointManager(RustBuildPlugin plugin) {
         this.plugin = plugin;
+        this.waypointMarkerKey = new NamespacedKey(plugin, "waypoint_display");
+        this.waypointTypeKey = new NamespacedKey(plugin, "waypoint_type");
+        this.waypointOwnerKey = new NamespacedKey(plugin, "waypoint_owner");
         loadPreferences();
     }
 
     public void start() {
         if (task != null) return;
+
+        // Po /reload / crashu stary TextDisplay mogl zostac w swiecie,
+        // podczas gdy mapa safeDisplays byla juz pusta. Efekt: dwa waypointy
+        // Safe Zone jednoczesnie. Sprzatamy tagowane displaye oraz legacy
+        // waypointy z poprzedniej wersji zanim utworzymy nowe.
+        purgeStaleWaypointEntities();
 
         cachedSafeTarget = createSafeTarget();
 
@@ -553,10 +568,33 @@ public final class WaypointManager implements Listener, CommandExecutor {
 
         removeDisplay(current);
 
+        String waypointType = displays == safeDisplays ? "safe" : "cupboard";
+
+        // Przy tworzeniu nowego markera dodatkowo usuwamy ewentualny drugi
+        // tagowany marker TEGO SAMEGO gracza/typu. To gwarantuje 1 display
+        // per gracz nawet po dziwnym world-change/reload edge case.
+        purgeTaggedDuplicates(player, waypointType);
+
         TextDisplay created = player.getWorld().spawn(
                 spawn,
                 TextDisplay.class,
                 display -> {
+                    display.getPersistentDataContainer().set(
+                            waypointMarkerKey,
+                            PersistentDataType.BYTE,
+                            (byte) 1
+                    );
+                    display.getPersistentDataContainer().set(
+                            waypointTypeKey,
+                            PersistentDataType.STRING,
+                            waypointType
+                    );
+                    display.getPersistentDataContainer().set(
+                            waypointOwnerKey,
+                            PersistentDataType.STRING,
+                            player.getUniqueId().toString()
+                    );
+
                     display.setPersistent(false);
                     display.setInvulnerable(true);
                     display.setVisibleByDefault(false);
@@ -672,6 +710,57 @@ public final class WaypointManager implements Listener, CommandExecutor {
                     "Nie udalo sie zapisac waypoints.yml: "
                             + ex.getMessage()
             );
+        }
+    }
+
+    private void purgeStaleWaypointEntities() {
+        for (World world : Bukkit.getWorlds()) {
+            for (TextDisplay display : world.getEntitiesByClass(TextDisplay.class)) {
+                if (isTaggedWaypoint(display)) {
+                    display.remove();
+                    continue;
+                }
+
+                // Jednorazowa migracja legacy waypointu Safe Zone, ktory nie
+                // mial jeszcze PDC. Nie ruszamy hologramow Szaf/Research/Table.
+                String plain = PlainTextComponentSerializer.plainText()
+                        .serialize(display.text());
+                if (plain.contains("SAFE ZONE")) {
+                    display.remove();
+                }
+            }
+        }
+    }
+
+    private boolean isTaggedWaypoint(TextDisplay display) {
+        if (display == null) return false;
+        Byte marker = display.getPersistentDataContainer().get(
+                waypointMarkerKey,
+                PersistentDataType.BYTE
+        );
+        return marker != null && marker == (byte) 1;
+    }
+
+    private void purgeTaggedDuplicates(Player player, String type) {
+        if (player == null || type == null) return;
+
+        String owner = player.getUniqueId().toString();
+
+        for (TextDisplay display : player.getWorld().getEntitiesByClass(TextDisplay.class)) {
+            if (!isTaggedWaypoint(display)) continue;
+
+            String displayType = display.getPersistentDataContainer().get(
+                    waypointTypeKey,
+                    PersistentDataType.STRING
+            );
+            String displayOwner = display.getPersistentDataContainer().get(
+                    waypointOwnerKey,
+                    PersistentDataType.STRING
+            );
+
+            if (type.equals(displayType) && owner.equals(displayOwner)) {
+                display.remove();
+            }
         }
     }
 
