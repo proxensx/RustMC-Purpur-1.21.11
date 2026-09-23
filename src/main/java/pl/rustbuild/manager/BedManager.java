@@ -87,6 +87,16 @@ public final class BedManager implements Listener {
 
     @EventHandler
     public void respawn(PlayerRespawnEvent e) {
+        // Nowy native death-dialog sam pozwala graczowi wybrac lozko/random.
+        // Techniczny immediate-respawn idzie najpierw do bezpiecznej lokacji
+        // oczekiwania, a finalny teleport nastapi dopiero po kliknieciu dialogu.
+        if (plugin.deathRespawns() != null
+                && plugin.deathRespawns().isAwaitingChoice(e.getPlayer())) {
+            Location holding = plugin.deathRespawns().holdingLocation(e.getPlayer());
+            if (holding != null) e.setRespawnLocation(holding);
+            return;
+        }
+
         Location bedSpawn = activeBedSpawn(e.getPlayer());
         if (bedSpawn != null) {
             e.setRespawnLocation(bedSpawn);
