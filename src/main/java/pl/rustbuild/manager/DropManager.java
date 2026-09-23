@@ -35,6 +35,8 @@ public final class DropManager implements Listener, CommandExecutor {
     public static final String ROCK_TITLE = ChatColor.GOLD + "Drop " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Skalka";
     public static final String TREE_TITLE = ChatColor.GOLD + "Drop " + ChatColor.DARK_GRAY + "» " + ChatColor.YELLOW + "Drzewo";
 
+    private static final String ACTIONBAR_MESSAGES_KEY = "__ACTIONBAR_MESSAGES__";
+
     private final RustBuildPlugin plugin;
     private final Random random = new Random();
     private final Map<UUID, Set<String>> disabled = new HashMap<UUID, Set<String>>();
@@ -90,6 +92,26 @@ public final class DropManager implements Listener, CommandExecutor {
         fill(inv);
         inv.setItem(11, item(Material.STONE, ChatColor.YELLOW + "Skalka", Arrays.asList(ChatColor.GRAY + "Kliknij, aby ustawic drop ze skalek")));
         inv.setItem(15, item(Material.OAK_LOG, (short) 0, ChatColor.YELLOW + "Drzewo", Arrays.asList(ChatColor.GRAY + "Kliknij, aby ustawic drop z drzew")));
+
+        boolean messages = actionbarMessagesEnabled(p);
+        inv.setItem(
+                22,
+                item(
+                        messages ? Material.LIME_DYE : Material.GRAY_DYE,
+                        (messages ? ChatColor.GREEN : ChatColor.RED) + "Wiadomosci o dropie",
+                        Arrays.asList(
+                                ChatColor.GRAY + "Teksty typu: Trafiles Diament...",
+                                ChatColor.GRAY + "doklejane do actionbara HP skalki/drzewa.",
+                                "",
+                                messages
+                                        ? ChatColor.GREEN + "WLACZONE"
+                                        : ChatColor.RED + "WYLACZONE",
+                                ChatColor.YELLOW + "Kliknij, aby "
+                                        + (messages ? "wylaczyc" : "wlaczyc")
+                        )
+                )
+        );
+
         p.openInventory(inv);
     }
 
@@ -153,8 +175,14 @@ public final class DropManager implements Listener, CommandExecutor {
         if (e.getRawSlot() < 0 || e.getRawSlot() >= e.getInventory().getSize()) return;
 
         if (MAIN_TITLE.equals(title)) {
-            if (e.getRawSlot() == 11) openRock(p);
-            else if (e.getRawSlot() == 15) openTree(p);
+            if (e.getRawSlot() == 11) {
+                openRock(p);
+            } else if (e.getRawSlot() == 15) {
+                openTree(p);
+            } else if (e.getRawSlot() == 22) {
+                toggleActionbarMessages(p);
+                openMain(p);
+            }
             return;
         }
 
@@ -199,6 +227,27 @@ public final class DropManager implements Listener, CommandExecutor {
         }
     }
 
+    private boolean actionbarMessagesEnabled(Player p) {
+        return !disabledSet(p).contains(ACTIONBAR_MESSAGES_KEY);
+    }
+
+    private void toggleActionbarMessages(Player p) {
+        Set<String> set = disabledSet(p);
+
+        if (!set.add(ACTIONBAR_MESSAGES_KEY)) {
+            set.remove(ACTIONBAR_MESSAGES_KEY);
+        }
+
+        save();
+
+        p.sendMessage(
+                ChatColor.GOLD + "Wiadomosci o dropie w actionbarze: "
+                        + (actionbarMessagesEnabled(p)
+                        ? ChatColor.GREEN + "WLACZONE"
+                        : ChatColor.RED + "WYLACZONE")
+        );
+    }
+
     private void toggle(Player p, String key) {
         Set<String> set = disabledSet(p);
         if (!set.add(key)) set.remove(key);
@@ -235,7 +284,9 @@ public final class DropManager implements Listener, CommandExecutor {
             int amount = def.fortune ? fortuneAmount(p) : 1;
             boolean on = enabled(p, def.key);
             if (on) give(p, new ItemStack(def.material, amount));
-            if (def.actionbar) hits.add(hitText(def.label, amount, !on));
+            if (def.actionbar && actionbarMessagesEnabled(p)) {
+                hits.add(hitText(def.label, amount, !on));
+            }
         }
 
         return joinHits(hits);
@@ -249,7 +300,9 @@ public final class DropManager implements Listener, CommandExecutor {
             int amount = def.fortune ? fortuneAmount(p) : 1;
             boolean on = enabled(p, def.key);
             if (on) give(p, new ItemStack(def.material, amount));
-            if (def.actionbar) hits.add(hitText(def.label, amount, !on));
+            if (def.actionbar && actionbarMessagesEnabled(p)) {
+                hits.add(hitText(def.label, amount, !on));
+            }
         }
 
         return joinHits(hits);
