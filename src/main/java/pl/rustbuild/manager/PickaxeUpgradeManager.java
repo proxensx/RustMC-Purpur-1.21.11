@@ -126,6 +126,25 @@ public final class PickaxeUpgradeManager implements Listener {
         return item;
     }
 
+    /**
+     * Old tagged Nether Star currency becomes the new Echo Shard when the
+     * player opens the upgrader. Preserve the same amount and PDC tag.
+     */
+    private void migrateLegacyShards(Player player) {
+        ItemStack[] contents = player.getInventory().getContents();
+        boolean changed = false;
+        for (int i = 0; i < contents.length; i++) {
+            ItemStack stack = contents[i];
+            if (stack == null || stack.getType() != Material.NETHER_STAR || !isShard(stack)) continue;
+            contents[i] = createShardItem(stack.getAmount());
+            changed = true;
+        }
+        if (changed) {
+            player.getInventory().setContents(contents);
+            player.updateInventory();
+        }
+    }
+
     public boolean isShard(ItemStack item) {
         // Stare oznaczone Nether Stary z poprzednich wersji nadal sa uznawane
         // do czasu migracji, zeby gracze nie stracili zgromadzonych odlamkow.
@@ -272,6 +291,7 @@ public final class PickaxeUpgradeManager implements Listener {
     }
 
     private void open(Player player) {
+        migrateLegacyShards(player);
         UpgradeHolder holder = new UpgradeHolder();
         Inventory inv = holder.getInventory();
 
