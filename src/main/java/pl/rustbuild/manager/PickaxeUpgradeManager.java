@@ -39,7 +39,7 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * Drugi NPC Safe Zone odpowiedzialny za progresje Magicznego Kilofa.
  *
- * Waluta: ODLAMEK (tagowany NETHER_STAR).
+ * Waluta: ODLAMEK (tagowany ECHO_SHARD).
  * Upgrade: domyslnie 20 odlamkow, 16% szansy.
  * Fail zabiera tylko odlamki. Kilof nigdy nie znika.
  */
@@ -102,7 +102,7 @@ public final class PickaxeUpgradeManager implements Listener {
 
     public ItemStack createShardItem(int amount) {
         ItemStack item = new ItemStack(
-                Material.NETHER_STAR,
+                Material.ECHO_SHARD,
                 Math.max(1, Math.min(64, amount))
         );
 
@@ -127,7 +127,10 @@ public final class PickaxeUpgradeManager implements Listener {
     }
 
     public boolean isShard(ItemStack item) {
-        if (item == null || item.getType() != Material.NETHER_STAR || !item.hasItemMeta()) {
+        // Stare oznaczone Nether Stary z poprzednich wersji nadal sa uznawane
+        // do czasu migracji, zeby gracze nie stracili zgromadzonych odlamkow.
+        if (item == null || (item.getType() != Material.ECHO_SHARD
+                && item.getType() != Material.NETHER_STAR) || !item.hasItemMeta()) {
             return false;
         }
 
@@ -309,7 +312,7 @@ public final class PickaxeUpgradeManager implements Listener {
         inv.setItem(
                 SHARD_SLOT,
                 item(
-                        Material.NETHER_STAR,
+                        Material.ECHO_SHARD,
                         "<gradient:#c084fc:#22d3ee><bold>ODLAMEK</bold></gradient>",
                         "<gray>Masz: <white>" + shards + "</white></gray>",
                         "<gray>Koszt proby: <white>" + cost + "</white></gray>"
@@ -370,7 +373,7 @@ public final class PickaxeUpgradeManager implements Listener {
             inv.setItem(
                     UPGRADE_SLOT,
                     item(
-                            Material.NETHER_STAR,
+                            Material.ECHO_SHARD,
                             "<gradient:#fde047:#22d3ee><bold>LEVEL MAKSYMALNY</bold></gradient>",
                             "<gray>MAGICZNY KILOF | LVL: 6</gray>",
                             "<aqua>Fortune III</aqua> <dark_gray>•</dark_gray> <white>Unbreaking III</white>"
