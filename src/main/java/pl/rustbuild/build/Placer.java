@@ -858,7 +858,7 @@ public final class Placer {
                                     hitDist + 4.0D
                             );
 
-                    if (d < SOCKET_TOL) {
+                    if (d < SOCKET_TOL + 1.5D) {
                         validate(p, candidate);
 
                         if (candidate.valid) {
@@ -910,6 +910,9 @@ public final class Placer {
             if (t == PieceType.ROOF
                     && s.type.isRoofSupport()) {
 
+                // Sciana jest wspolna krawedzia DWU potencjalnych pol stropu.
+                // Stary kod dodawal tylko pole po stronie anchora sciany, przez
+                // co "prawa" strona sciany nigdy nie dostawala poprawnego socketa.
                 candidates.add(
                         new Placement(
                                 t,
@@ -918,6 +921,36 @@ public final class Placer {
                                 s.x,
                                 s.y + PieceType.ROOF_OFFSET,
                                 s.z,
+                                s.rot
+                        )
+                );
+
+                int oppositeX = s.x;
+                int oppositeZ = s.z;
+
+                switch (s.rot & 3) {
+                    case 0:
+                        oppositeZ -= PieceType.STEP;
+                        break;
+                    case 1:
+                        oppositeX += PieceType.STEP;
+                        break;
+                    case 2:
+                        oppositeZ += PieceType.STEP;
+                        break;
+                    default:
+                        oppositeX -= PieceType.STEP;
+                        break;
+                }
+
+                candidates.add(
+                        new Placement(
+                                t,
+                                st.tier,
+                                wn,
+                                oppositeX,
+                                s.y + PieceType.ROOF_OFFSET,
+                                oppositeZ,
                                 s.rot
                         )
                 );
@@ -1558,6 +1591,18 @@ public final class Placer {
         // =====================================================
 
         /*
+         * Fundament nie moze przykryc istniejacych schodow fundamentowych.
+         * Sama kolizja blok-po-bloku tego nie lapala, bo powierzchnia
+         * fundamentu potrafila byc 1-3 bloki NAD stopniami. Sprawdzamy wiec
+         * footprint X/Z calego fundamentu wzgledem realnych blokow schodow.
+         */
+        if (t == PieceType.FOUNDATION
+                && overlapsFoundationStairsFootprint(pl)) {
+            pl.fail("Nie mozesz postawic fundamentu na schodach fundamentowych.");
+            return;
+        }
+
+        /*
          * Zwykle fundamenty na TYM SAMYM poziomie nadal lacza sie normalnie
          * przez STEP=4. Ale fundamentu nie wolno polozyc NAD / POD innym
          * fundamentem, jesli ich footprinty 5x5 przecinaja sie w X/Z.
@@ -1807,6 +1852,41 @@ public final class Placer {
                     && s.z == pl.z) {
 
                 return true;
+            }
+        }
+
+        return false;
+    }
+
+    private boolean overlapsFoundationStairsFootprint(Placement pl) {
+        if (pl == null || pl.type != PieceType.FOUNDATION) return false;
+
+        int minX = pl.x;
+        int maxX = pl.x + PieceType.SIZE - 1;
+        int minZ = pl.z;
+        int maxZ = pl.z + PieceType.SIZE - 1;
+
+        for (Structure structure : bm.near(
+                pl.world,
+                pl.x + PieceType.SIZE / 2.0D,
+                pl.z + PieceType.SIZE / 2.0D,
+                PieceType.SIZE * 4.0D)) {
+
+            if (structure.type != PieceType.FOUNDATION_STAIRS) continue;
+
+            for (BlockSpec block : structure.blocks.values()) {
+                if (block.x < minX || block.x > maxX
+                        || block.z < minZ || block.z > maxZ) {
+                    continue;
+                }
+
+                // Schody pod/na wysokosci nowego fundamentu sa zajetym
+                // footprintem. Bardzo wysoko/nisko polozone inne pietro
+                // nie blokuje budowania.
+                if (block.y <= pl.y + 1
+                        && block.y >= pl.y - 12) {
+                    return true;
+                }
             }
         }
 
