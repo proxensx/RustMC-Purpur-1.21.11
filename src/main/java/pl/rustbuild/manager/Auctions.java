@@ -63,8 +63,8 @@ public final class Auctions implements Listener, CommandExecutor {
 
     private static final Key SELL_ACTION = Key.key("rustmc", "auctions_sell");
 
-    // Surowce podstawowe nie moga byc przedmiotem ofert. Dotyczy to tego,
-    // co wypada z drzew i skalek, oraz bezposrednich walut bazaru.
+    // Surowce podstawowe nie moga byc przedmiotem ofert. Blokujemy dokladnie
+    // materialy, ktore wypadaja z rustowych drzew i skalek.
     private static final Set<Material> BLOCKED_SALE_MATERIALS = EnumSet.of(
             Material.COBBLESTONE,
             Material.COAL,
@@ -76,9 +76,7 @@ public final class Auctions implements Listener, CommandExecutor {
             Material.DIAMOND,
             Material.OAK_LOG,
             Material.APPLE,
-            Material.OAK_SAPLING,
-            Material.IRON_INGOT,
-            Material.GOLD_INGOT
+            Material.OAK_SAPLING
     );
 
     private static final int PAGE_SIZE = 45;
