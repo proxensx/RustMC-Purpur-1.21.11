@@ -56,15 +56,14 @@ public final class EnchantingManager implements Listener {
         } else if (isSword(hand.getType())) {
             addSeries(p, inv, 10, "Sharpness", Enchantment.SHARPNESS, 1, 5);
             addSeries(p, inv, 19, "Unbreaking", Enchantment.UNBREAKING, 1, 3);
-            addSeries(p, inv, 28, "Fire Aspect", Enchantment.FIRE_ASPECT, 1, 2);
-            addSeries(p, inv, 37, "Knockback", Enchantment.KNOCKBACK, 1, 1);
+            addSeries(p, inv, 28, "Knock", Enchantment.KNOCKBACK, 1, 1);
         } else if (isPickaxe(hand.getType()) || isAxe(hand.getType())) {
             // Kilofy i siekiery maja ten sam zestaw ulepszen resource-gathering.
             addSeries(p, inv, 10, "Efficiency", Enchantment.EFFICIENCY, 1, 5);
             addSeries(p, inv, 19, "Unbreaking", Enchantment.UNBREAKING, 1, 3);
             addSeries(p, inv, 28, "Fortune", Enchantment.FORTUNE, 1, 3);
         } else if (isBow(hand.getType())) {
-            addSeries(p, inv, 10, "Power", Enchantment.POWER, 1, 5);
+            addSeries(p, inv, 10, "Moc", Enchantment.POWER, 1, 5);
             addSeries(p, inv, 19, "Punch", Enchantment.PUNCH, 1, 2);
             addSeries(p, inv, 28, "Unbreaking", Enchantment.UNBREAKING, 1, 3);
         } else {
@@ -169,7 +168,6 @@ public final class EnchantingManager implements Listener {
         if (isSword(m)) {
             return sameEnchant(e, Enchantment.SHARPNESS)
                     || sameEnchant(e, Enchantment.UNBREAKING)
-                    || sameEnchant(e, Enchantment.FIRE_ASPECT)
                     || sameEnchant(e, Enchantment.KNOCKBACK);
         }
         if (isPickaxe(m) || isAxe(m)) {
@@ -194,6 +192,9 @@ public final class EnchantingManager implements Listener {
     }
 
     private String prettyEnchant(Enchantment enchantment) {
+        if (sameEnchant(enchantment, Enchantment.KNOCKBACK)) return "Knock";
+        if (sameEnchant(enchantment, Enchantment.POWER)) return "Moc";
+
         String raw = enchantment.getKey().value().replace('_', ' ');
         StringBuilder out = new StringBuilder(raw.length());
         boolean upper = true;
