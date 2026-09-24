@@ -74,11 +74,10 @@ public final class BlueprintManager implements Listener, CommandExecutor, TabCom
         add("enchant_protection", "Enchant: Protection", Material.ENCHANTED_BOOK, 0.90);
         add("enchant_unbreaking", "Enchant: Unbreaking", Material.ENCHANTED_BOOK, 0.90);
         add("enchant_sharpness", "Enchant: Sharpness", Material.ENCHANTED_BOOK, 0.75);
-        add("enchant_fire_aspect", "Enchant: Fire Aspect", Material.ENCHANTED_BOOK, 0.65);
-        add("enchant_knockback", "Enchant: Knockback", Material.ENCHANTED_BOOK, 0.75);
+        add("enchant_knockback", "Enchant: Knock", Material.ENCHANTED_BOOK, 0.75);
         add("enchant_efficiency", "Enchant: Efficiency", Material.ENCHANTED_BOOK, 0.75);
         add("enchant_fortune", "Enchant: Fortune", Material.ENCHANTED_BOOK, 0.50);
-        add("enchant_power", "Enchant: Power", Material.ENCHANTED_BOOK, 0.75);
+        add("enchant_power", "Enchant: Moc", Material.ENCHANTED_BOOK, 0.75);
         add("enchant_punch", "Enchant: Punch", Material.ENCHANTED_BOOK, 0.60);
         load();
     }
