@@ -61,7 +61,7 @@ import java.util.UUID;
  */
 public final class Auctions implements Listener, CommandExecutor {
 
-    private static final Key SELL_ACTION = Key.key("rustmc", "auction_sell");
+    private static final Key SELL_ACTION = Key.key("rustmc", "auctions_sell");
 
     // Surowce podstawowe nie moga byc przedmiotem ofert. Dotyczy to tego,
     // co wypada z drzew i skalek, oraz bezposrednich walut bazaru.
@@ -96,6 +96,7 @@ public final class Auctions implements Listener, CommandExecutor {
 
     private final RustBuildPlugin plugin;
     private final File file;
+    private final File legacyFile;
     private final Map<Long, Listing> listings = new LinkedHashMap<Long, Listing>();
     private final Map<UUID, EnumMap<Material, Long>> payouts =
             new HashMap<UUID, EnumMap<Material, Long>>();
@@ -106,7 +107,8 @@ public final class Auctions implements Listener, CommandExecutor {
 
     public Auctions(RustBuildPlugin plugin) {
         this.plugin = plugin;
-        this.file = new File(plugin.getDataFolder(), "auction-house.yml");
+        this.file = new File(plugin.getDataFolder(), "auctions.yml");
+        this.legacyFile = new File(plugin.getDataFolder(), "auction-house.yml");
         load();
     }
 
@@ -855,14 +857,15 @@ public final class Auctions implements Listener, CommandExecutor {
             plugin.getDataFolder().mkdirs();
             yaml.save(file);
         } catch (Exception ex) {
-            plugin.getLogger().warning("Nie mozna zapisac auction-house.yml: " + ex.getMessage());
+            plugin.getLogger().warning("Nie mozna zapisac auctions.yml: " + ex.getMessage());
         }
     }
 
     private void load() {
-        if (!file.exists()) return;
+        File source = file.exists() ? file : legacyFile;
+        if (!source.exists()) return;
 
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(source);
         nextId = Math.max(1L, yaml.getLong("next-id", 1L));
 
         ConfigurationSection listingsSection = yaml.getConfigurationSection("listings");
@@ -924,6 +927,10 @@ public final class Auctions implements Listener, CommandExecutor {
                     plugin.getLogger().warning("Pominieto uszkodzona wyplate AH " + rawUuid);
                 }
             }
+        }
+
+        if (!file.exists() && source.equals(legacyFile)) {
+            save();
         }
     }
 
