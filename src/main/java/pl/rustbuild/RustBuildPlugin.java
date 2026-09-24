@@ -58,6 +58,7 @@ public final class RustBuildPlugin extends JavaPlugin {
     private RankingManager ranking;
     private SleeperManager sleepers;
     private KitManager kits;
+    private AuctionHouseManager auctionHouse;
     private SafeZoneTraderManager safeZoneTrader;
     private PickaxeUpgradeManager pickaxeUpgrader;
     private CommandTabBlocker commandTabBlocker;
@@ -135,6 +136,9 @@ public final class RustBuildPlugin extends JavaPlugin {
         kits = new KitManager(this);
         getServer().getPluginManager().registerEvents(kits, this);
 
+        auctionHouse = new AuctionHouseManager(this);
+        getServer().getPluginManager().registerEvents(auctionHouse, this);
+
         safeZoneTrader = new SafeZoneTraderManager(this);
         getServer().getPluginManager().registerEvents(safeZoneTrader, this);
 
@@ -206,6 +210,8 @@ public final class RustBuildPlugin extends JavaPlugin {
         runtimeCommands.register("naprawsiekiere", Collections.<String>emptyList(), null, "Naprawia zniszczona Magiczna Siekiere", safeZoneTrader, null, true);
         runtimeCommands.register("ranking", Collections.<String>emptyList(), null, "Ranking PvP", ranking, ranking, true);
         runtimeCommands.register("kit", Arrays.asList("kits", "zestawy"), null, "Zestawy", kits, null, true);
+        runtimeCommands.register("ah", Arrays.asList("bazar"), null, "Bazar graczy", auctionHouse, null, true);
+        runtimeCommands.register("sprzedaj", Collections.<String>emptyList(), null, "Wystaw trzymany item na bazarze", auctionHouse, null, true);
         runtimeCommands.register("szafy", Arrays.asList("szafa"), null, "Lista autoryzowanych szaf", cupboards, null, true);
         runtimeCommands.register("waypoint", Arrays.asList("waypoints"), null, "Ustawienia waypointow", waypoints, null, true);
         runtimeCommands.register("ochrona", Collections.<String>emptyList(), null, "Ochrona nowego gracza", newPlayerProtection, null, true);
@@ -244,6 +250,7 @@ public final class RustBuildPlugin extends JavaPlugin {
         if (ranking != null) ranking.save();
         if (sleepers != null) sleepers.close();
         if (kits != null) kits.save();
+        if (auctionHouse != null) auctionHouse.close();
         if (safeZoneTrader != null) safeZoneTrader.close();
         if (pickaxeUpgrader != null) pickaxeUpgrader.close();
         if (newPlayerProtection != null) newPlayerProtection.close();
