@@ -473,6 +473,8 @@ public final class DropManager implements Listener, CommandExecutor {
             p.sendMessage(ChatColor.YELLOW + "/drop " + ChatColor.GRAY + "- ustawienia wlasnego dropu");
             p.sendMessage(ChatColor.YELLOW + "/schematy " + ChatColor.GRAY + "- odblokowane i brakujace schematy");
             p.sendMessage(ChatColor.YELLOW + "/kit " + ChatColor.GRAY + "- zestawy (aliasy: /kits, /zestawy)");
+            p.sendMessage(ChatColor.YELLOW + "/ah " + ChatColor.GRAY + "- bazar graczy (alias: /bazar)");
+            p.sendMessage(ChatColor.YELLOW + "/sprzedaj " + ChatColor.GRAY + "- wystaw trzymany przedmiot na bazarze");
             p.sendMessage(ChatColor.YELLOW + "/ranking [nick] " + ChatColor.GRAY + "- ranking PvP gracza");
             p.sendMessage(ChatColor.YELLOW + "/ranking reset " + ChatColor.GRAY + "- reset statystyk za 64 emeraldy");
             p.sendMessage(ChatColor.YELLOW + "/szafy " + ChatColor.GRAY + "- lista Szaf, do ktorych masz autoryzacje");
