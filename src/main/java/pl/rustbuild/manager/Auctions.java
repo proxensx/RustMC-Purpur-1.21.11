@@ -63,9 +63,7 @@ public final class Auctions implements Listener, CommandExecutor {
 
     private static final Key SELL_ACTION = Key.key("rustmc", "auctions_sell");
 
-    // Surowce podstawowe nie moga byc przedmiotem ofert. Blokujemy materialy,
-    // ktore wypadaja z rustowych drzew i skalek, plus Iron/Gold Ingots.
-    // Ingoty nadal sa dozwolone jako waluta w cenie ofert.
+    // Blokowane przedmioty ktorych nie mozna wystawic na aukcji V V V V V V
     private static final Set<Material> BLOCKED_SALE_MATERIALS = EnumSet.of(
             Material.COBBLESTONE,
             Material.COAL,
