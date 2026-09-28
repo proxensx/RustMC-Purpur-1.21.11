@@ -27,6 +27,7 @@ import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.CraftingInventory;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.Map;
@@ -176,6 +177,7 @@ public final class CraftingListener implements Listener {
      */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void hostileAdventureLadder(PlayerInteractEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND) return;
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK || e.getClickedBlock() == null) return;
 
         ItemStack used = e.getItem();
@@ -209,6 +211,13 @@ public final class CraftingListener implements Listener {
             return;
         }
 
+        // Po udanym manualnym placementcie klient potrafi jeszcze raz wyslac
+        // interact dla tego samego miejsca. Nie pokazujemy wtedy falszywego
+        // "Tutaj nie mozesz..." na actionbarze.
+        if (target.getType() == Material.LADDER) {
+            return;
+        }
+
         if (!Placer.isReplaceableDecoration(target.getType())
                 || !e.getClickedBlock().getType().isSolid()) {
             ActionBar.send(player, ChatColor.RED + "Tutaj nie mozesz postawic drabiny.");
@@ -229,6 +238,33 @@ public final class CraftingListener implements Listener {
                 ChatColor.YELLOW + "Drabina na wrogim terenie: "
                         + ChatColor.RED + "-32 drabiny"
         );
+    }
+
+    /**
+     * Adventure nie pozwala vanilla niszczyc blokow, dlatego raidowe drabiny
+     * na wrogim TC obslugujemy recznie. Nie dropimy drabiny z powrotem, zeby
+     * koszt 32 sztuk nie dal sie odzyskiwac przez stawianie/lamanie.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void breakHostileAdventureLadder(PlayerInteractEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND) return;
+        if (e.getAction() != Action.LEFT_CLICK_BLOCK || e.getClickedBlock() == null) return;
+
+        Player player = e.getPlayer();
+        Block block = e.getClickedBlock();
+
+        if (block.getType() != Material.LADDER) return;
+        if (player.getGameMode() != org.bukkit.GameMode.ADVENTURE) return;
+        if (plugin.cupboards().hostileTerritoryCenter(
+                player, block.getLocation()) == null) {
+            return;
+        }
+
+        e.setCancelled(true);
+        e.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
+
+        block.setType(Material.AIR, false);
+        player.playSound(block.getLocation(), Sound.BLOCK_LADDER_BREAK, 1.0F, 1.0F);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
