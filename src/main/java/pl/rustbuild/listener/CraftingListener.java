@@ -165,16 +165,70 @@ public final class CraftingListener implements Listener {
     // STAWIANIE BLOKOW NA MAPIE
     // =========================================================
 
+    /**
+     * "Adventure-like" blokada jeszcze PRZED BlockPlaceEvent.
+     * Na cudzym terenie TC klient nie moze nawet uzyc bloku do postawienia,
+     * wiec nie ma charakterystycznego migniecia postawionego/anulowanego bloku.
+     * Wyjatek: drabina, ktora na cudzym TC kosztuje 32 sztuki za 1 placement.
+     */
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void denyHostilePlacementAttempt(PlayerInteractEvent e) {
+        if (e.getPlayer().getGameMode() == org.bukkit.GameMode.CREATIVE) return;
+        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || e.getClickedBlock() == null) return;
+
+        ItemStack used = e.getItem();
+        if (used == null || used.getType().isAir() || !used.getType().isBlock()) return;
+
+        Block target = e.getClickedBlock().getRelative(e.getBlockFace());
+        if (plugin.cupboards().hostileTerritoryCenter(
+                e.getPlayer(), target.getLocation()) == null) {
+            return;
+        }
+
+        if (used.getType() == Material.LADDER) {
+            if (countLadders(e.getPlayer()) >= 32) return;
+
+            e.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
+            ActionBar.send(
+                    e.getPlayer(),
+                    ChatColor.RED + "Na cudzym terenie jedna drabina kosztuje 32 drabiny"
+            );
+            return;
+        }
+
+        e.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
+        ActionBar.send(
+                e.getPlayer(),
+                ChatColor.RED + "Nie mozesz stawiac blokow na terenie cudzej Szafy"
+        );
+    }
+
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void protectMapPlacement(BlockPlaceEvent e) {
         // Creative omija blokade recznego stawiania mapy.
         if (e.getPlayer().getGameMode() == org.bukkit.GameMode.CREATIVE) return;
 
         Material type = e.getBlockPlaced().getType();
+        boolean hostileTerritory = !plugin.cupboards().canBuild(
+                e.getPlayer(), e.getBlockPlaced().getLocation());
+
+        // Drabina jest specjalnym raidowym wyjatkiem:
+        // - na swoim terenie / bez TC stawia sie normalnie za 1 sztuke,
+        // - na cudzym TC wymaga lacznie 32 drabin za jedno postawienie.
+        if (type == Material.LADDER) {
+            if (hostileTerritory && countLadders(e.getPlayer()) < 32) {
+                e.setCancelled(true);
+                ActionBar.send(
+                        e.getPlayer(),
+                        ChatColor.RED + "Na cudzym terenie jedna drabina kosztuje 32 drabiny"
+                );
+            }
+            return;
+        }
 
         // Nawet dozwolonych recznych blokow nie mozna stawiac na cudzym
         // terenie Tool Cupboard bez autoryzacji.
-        if (!plugin.cupboards().canBuild(e.getPlayer(), e.getBlockPlaced().getLocation())) {
+        if (hostileTerritory) {
             e.setCancelled(true);
             ActionBar.send(e.getPlayer(), ChatColor.RED + "Ten teren jest chroniony przez cudza Szafe");
             return;
@@ -197,6 +251,59 @@ public final class CraftingListener implements Listener {
         // stawiane jako zwykly vanilla blok.
         e.setCancelled(true);
         ActionBar.send(e.getPlayer(), ChatColor.RED + "Nie mozesz stawiac tego bloku na mapie");
+    }
+
+    /**
+     * BlockPlaceEvent jest juz zaakceptowany. Vanilla zuzyje 1 drabine,
+     * a tick pozniej zabieramy pozostale 31, czyli laczny koszt wynosi 32.
+     * MONITOR + ignoreCancelled gwarantuje, ze oplata nie poleci za placement
+     * anulowany przez jakikolwiek inny system.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void chargeHostileLadder(BlockPlaceEvent e) {
+        if (e.getPlayer().getGameMode() == org.bukkit.GameMode.CREATIVE) return;
+        if (e.getBlockPlaced().getType() != Material.LADDER) return;
+        if (plugin.cupboards().canBuild(e.getPlayer(), e.getBlockPlaced().getLocation())) return;
+
+        Player player = e.getPlayer();
+        plugin.getServer().getScheduler().runTask(plugin, () -> {
+            takeLadders(player, 31);
+            player.updateInventory();
+            ActionBar.send(
+                    player,
+                    ChatColor.YELLOW + "Drabina na cudzym terenie: "
+                            + ChatColor.RED + "-32 drabiny"
+            );
+        });
+    }
+
+    private int countLadders(Player player) {
+        int amount = 0;
+        for (ItemStack item : player.getInventory().getContents()) {
+            if (item != null && item.getType() == Material.LADDER) {
+                amount += item.getAmount();
+            }
+        }
+        return amount;
+    }
+
+    private void takeLadders(Player player, int amount) {
+        if (amount <= 0) return;
+
+        ItemStack[] contents = player.getInventory().getContents();
+        for (int i = 0; i < contents.length && amount > 0; i++) {
+            ItemStack item = contents[i];
+            if (item == null || item.getType() != Material.LADDER) continue;
+
+            int take = Math.min(amount, item.getAmount());
+            int left = item.getAmount() - take;
+            amount -= take;
+
+            if (left <= 0) contents[i] = null;
+            else item.setAmount(left);
+        }
+
+        player.getInventory().setContents(contents);
     }
 
     /**
@@ -253,6 +360,7 @@ public final class CraftingListener implements Listener {
                 || b.getType() == Material.CHEST
                 || b.getType() == Material.ENCHANTING_TABLE
                 || b.getType() == Material.ANVIL
+                || b.getType() == Material.LADDER
                 || isBed(b.getType())) return;
 
         // STONE i LOG/LOG_2 zostawiamy RockManagerowi.
