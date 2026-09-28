@@ -300,6 +300,7 @@ public final class CraftingListener implements Listener {
                 || type == Material.CHEST
                 || type == Material.ENCHANTING_TABLE
                 || type == Material.ANVIL
+                || type == Material.LECTERN
                 || isBed(type)
                 || type == Material.SPONGE
                 || (type == Material.IRON_DOOR && isDoorwayDoorSlot(e.getBlockPlaced()))) {
@@ -391,10 +392,10 @@ public final class CraftingListener implements Listener {
         // Crafting table i piece gracz moze normalnie niszczyc.
         if (b.getType() == Material.CRAFTING_TABLE
                 || b.getType() == Material.FURNACE
-                || b.getType() == Material.FURNACE
                 || b.getType() == Material.CHEST
                 || b.getType() == Material.ENCHANTING_TABLE
                 || b.getType() == Material.ANVIL
+                || b.getType() == Material.LECTERN
                 || b.getType() == Material.LADDER
                 || isBed(b.getType())) return;
 
