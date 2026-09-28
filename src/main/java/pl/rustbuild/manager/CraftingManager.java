@@ -69,6 +69,7 @@ public final class CraftingManager {
     private final CraftRecipe furnace;
     private final CraftRecipe chest;
     private final CraftRecipe door;
+    private final CraftRecipe ladder;
     private final CraftRecipe smallRock;
     private final CraftRecipe largeRock;
     private final CraftRecipe enchantingTable;
@@ -130,6 +131,12 @@ public final class CraftingManager {
 
         door = new CraftRecipe("Drzwi", Material.IRON_DOOR, Material.IRON_INGOT, 10, 80, new ItemFactory() {
             public ItemStack create() { return DoorListener.createDoorItem(); }
+        });
+
+        // Jedna drabina kosztuje 2 Oak Logi. Wrogie TC zuzywa potem
+        // 32 gotowe drabiny za jedno faktyczne postawienie.
+        ladder = new CraftRecipe("Drabina", Material.LADDER, Material.OAK_LOG, 2, 20, new ItemFactory() {
+            public ItemStack create() { return new ItemStack(Material.LADDER); }
         });
 
         smallRock = new CraftRecipe("Mala Skalka", Material.POLISHED_GRANITE, Material.COBBLESTONE, 64, 120, new ItemFactory() {
@@ -314,7 +321,7 @@ public final class CraftingManager {
 
         // Srodek GUI zmienia sie po wybraniu kategorii.
         if (category == 0) {
-            CraftRecipe[] rs = {plan, hammer, cupboard, furnace, chest, door, smallRock, largeRock, enchantingTable, pumpkinPie, anvil, bed, researchTable};
+            CraftRecipe[] rs = {plan, hammer, cupboard, furnace, chest, door, ladder, smallRock, largeRock, enchantingTable, pumpkinPie, anvil, bed, researchTable};
             putRecipes(inv, p, rs);
         } else if (category == 1) {
             // Narzedzia w czytelnych rzedach: drewno -> kamien -> zelazo -> diament.
@@ -544,7 +551,7 @@ public final class CraftingManager {
             if (slot == 7) { openCategory(p, 2); return; }
             if (slot == 53) { openQueue(p); return; }
 
-            CraftRecipe[] all = {plan, hammer, cupboard, furnace, chest, door, smallRock, largeRock, enchantingTable, pumpkinPie, anvil, bed, researchTable,
+            CraftRecipe[] all = {plan, hammer, cupboard, furnace, chest, door, ladder, smallRock, largeRock, enchantingTable, pumpkinPie, anvil, bed, researchTable,
                     woodPickaxe, stonePickaxe, ironPickaxe, diamondPickaxe,
                     woodAxe, stoneAxe, ironAxe, diamondAxe,
                     woodHoe, stoneHoe, ironHoe, diamondHoe,
