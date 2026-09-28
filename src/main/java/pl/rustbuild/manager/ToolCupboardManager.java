@@ -26,6 +26,7 @@ import org.bukkit.entity.TextDisplay;
 import org.bukkit.event.*;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -92,6 +93,12 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
 
     /** Ostatnia Szafa, na ktorej terenie stal gracz - do jednorazowego title przy wejsciu. */
     private final Map<UUID, String> lastTerritory = new HashMap<UUID, String>();
+
+    /**
+     * Wrogie TC faktycznie przelacza zwyklego gracza w ADVENTURE.
+     * Zapamietujemy poprzedni tryb i oddajemy go po wyjsciu z wrogiego terenu.
+     */
+    private final Map<UUID, GameMode> hostilePreviousGameModes = new HashMap<UUID, GameMode>();
 
     private BukkitTask territoryHudTask;
     private BukkitTask decayTask;
@@ -391,6 +398,63 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         return name == null ? owner.toString().substring(0, 8) : name;
     }
 
+    private boolean shouldForceHostileAdventure(Player player, Location location) {
+        if (player == null || location == null || location.getWorld() == null) return false;
+        if (player.getGameMode() == GameMode.CREATIVE
+                || player.getGameMode() == GameMode.SPECTATOR) {
+            return false;
+        }
+        if (plugin.safeZone() != null && plugin.safeZone().isInside(location)) return false;
+        return hostileTerritoryCenter(player, location) != null;
+    }
+
+    private void syncHostileAdventure(Player player, Location location) {
+        if (player == null || !player.isOnline()) return;
+
+        UUID uuid = player.getUniqueId();
+        boolean hostile = shouldForceHostileAdventure(player, location);
+
+        if (hostile) {
+            if (!hostilePreviousGameModes.containsKey(uuid)
+                    && player.getGameMode() != GameMode.ADVENTURE) {
+                hostilePreviousGameModes.put(uuid, player.getGameMode());
+                player.setGameMode(GameMode.ADVENTURE);
+            }
+            return;
+        }
+
+        restoreHostileGameMode(player);
+    }
+
+    private void restoreHostileGameMode(Player player) {
+        if (player == null) return;
+
+        GameMode previous = hostilePreviousGameModes.remove(player.getUniqueId());
+        if (previous == null) return;
+
+        // Jesli admin recznie zmienil tryb podczas pobytu na wrogim TC,
+        // nie nadpisujemy jego decyzji przy wyjsciu.
+        if (player.getGameMode() == GameMode.ADVENTURE) {
+            player.setGameMode(previous);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void hostileAdventureMove(PlayerMoveEvent event) {
+        Location to = event.getTo();
+        if (to == null) return;
+
+        Location from = event.getFrom();
+        if (from.getWorld() == to.getWorld()
+                && from.getBlockX() == to.getBlockX()
+                && from.getBlockY() == to.getBlockY()
+                && from.getBlockZ() == to.getBlockZ()) {
+            return;
+        }
+
+        syncHostileAdventure(event.getPlayer(), to);
+    }
+
     public void startTerritoryHud() {
         if (territoryHudTask != null) return;
 
@@ -639,6 +703,10 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
         }
 
         for (Player player : Bukkit.getOnlinePlayers()) {
+            // Co 0.5 s naprawiamy tez stan gamemode na wypadek teleportu,
+            // respawnu albo innej zmiany, ktora ominela zwykly ruch gracza.
+            syncHostileAdventure(player, player.getLocation());
+
             // Safe Zone ma wlasny bossbar i zawsze ma pierwszenstwo nad HUD-em TC.
             if (plugin.safeZone() != null && plugin.safeZone().isInside(player.getLocation())) {
                 lastTerritory.remove(player.getUniqueId());
@@ -737,6 +805,7 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
 
     @EventHandler
     public void territoryQuit(PlayerQuitEvent event) {
+        restoreHostileGameMode(event.getPlayer());
         hideTerritoryBar(event.getPlayer());
         lastTerritory.remove(event.getPlayer().getUniqueId());
         pendingRename.remove(event.getPlayer().getUniqueId());
@@ -751,6 +820,11 @@ public final class ToolCupboardManager implements Listener, CommandExecutor {
             decayTask.cancel();
             decayTask = null;
         }
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            restoreHostileGameMode(player);
+        }
+        hostilePreviousGameModes.clear();
+
         for (BossBar bar : territoryBars.values()) bar.removeAll();
         territoryBars.clear();
         lastTerritory.clear();
