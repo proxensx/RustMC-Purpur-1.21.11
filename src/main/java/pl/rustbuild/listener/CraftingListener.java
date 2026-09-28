@@ -209,8 +209,8 @@ public final class CraftingListener implements Listener {
         if (e.getPlayer().getGameMode() == org.bukkit.GameMode.CREATIVE) return;
 
         Material type = e.getBlockPlaced().getType();
-        boolean hostileTerritory = !plugin.cupboards().canBuild(
-                e.getPlayer(), e.getBlockPlaced().getLocation());
+        boolean hostileTerritory = plugin.cupboards().hostileTerritoryCenter(
+                e.getPlayer(), e.getBlockPlaced().getLocation()) != null;
 
         // Drabina jest specjalnym raidowym wyjatkiem:
         // - na swoim terenie / bez TC stawia sie normalnie za 1 sztuke,
@@ -263,7 +263,8 @@ public final class CraftingListener implements Listener {
     public void chargeHostileLadder(BlockPlaceEvent e) {
         if (e.getPlayer().getGameMode() == org.bukkit.GameMode.CREATIVE) return;
         if (e.getBlockPlaced().getType() != Material.LADDER) return;
-        if (plugin.cupboards().canBuild(e.getPlayer(), e.getBlockPlaced().getLocation())) return;
+        if (plugin.cupboards().hostileTerritoryCenter(
+                e.getPlayer(), e.getBlockPlaced().getLocation()) == null) return;
 
         Player player = e.getPlayer();
         plugin.getServer().getScheduler().runTask(plugin, () -> {
