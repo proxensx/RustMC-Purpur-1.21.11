@@ -189,9 +189,8 @@ public final class CraftingListener implements Listener {
             if (countLadders(e.getPlayer()) >= 32) return;
 
             e.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
-            ActionBar.send(
-                    e.getPlayer(),
-                    ChatColor.RED + "Na cudzym terenie jedna drabina kosztuje 32 drabiny"
+            e.getPlayer().sendMessage(
+                    ChatColor.RED + "Zeby postawic drabine na wrogim terenie potrzebujesz 32 sztuk."
             );
             return;
         }
@@ -218,9 +217,8 @@ public final class CraftingListener implements Listener {
         if (type == Material.LADDER) {
             if (hostileTerritory && countLadders(e.getPlayer()) < 32) {
                 e.setCancelled(true);
-                ActionBar.send(
-                        e.getPlayer(),
-                        ChatColor.RED + "Na cudzym terenie jedna drabina kosztuje 32 drabiny"
+                e.getPlayer().sendMessage(
+                        ChatColor.RED + "Zeby postawic drabine na wrogim terenie potrzebujesz 32 sztuk."
                 );
             }
             return;
