@@ -47,6 +47,15 @@ public final class EnchantingManager implements Listener {
             p.sendMessage(ChatColor.RED + "Trzymaj przedmiot w rece, ktory chcesz enchantowac.");
             return;
         }
+        // Fire Aspect jest calkowicie wylaczony w RustMC. Jesli gracz ma
+        // starszy miecz z tym enchantem, usuwamy go przy otwarciu naszego
+        // enchantingu, zeby nie wracal ani nie zostawal na przedmiocie.
+        if (isSword(hand.getType())) {
+            stripFireAspect(hand);
+            p.getInventory().setItemInMainHand(hand);
+            p.updateInventory();
+        }
+
         Inventory inv = Bukkit.createInventory(null, 54, TITLE);
         fill(inv);
         int slot = 10;
@@ -137,6 +146,12 @@ public final class EnchantingManager implements Listener {
         boolean creative = p.getGameMode() == GameMode.CREATIVE;
         if(!creative && p.getLevel()<cost){p.sendMessage(ChatColor.RED+"Potrzebujesz "+cost+" poziomow XP.");return;}
         if(!creative) p.setLevel(p.getLevel()-cost);
+        // Fire Aspect nie jest dozwolony nawet jako stary enchant pozostaly
+        // na mieczu z poprzednich wersji pluginu.
+        if (isSword(hand.getType())) {
+            stripFireAspect(hand);
+        }
+
         hand.removeEnchantment(choice.enchant);
         hand.addUnsafeEnchantment(choice.enchant, choice.level);
         p.getInventory().setItemInMainHand(hand); p.updateInventory();
@@ -185,6 +200,13 @@ public final class EnchantingManager implements Listener {
 
     private boolean sameEnchant(Enchantment actual, Enchantment expected) {
         return actual != null && expected != null && actual.getKey().equals(expected.getKey());
+    }
+
+    private void stripFireAspect(ItemStack item) {
+        if (item == null || item.getType().isAir()) return;
+        if (item.containsEnchantment(Enchantment.FIRE_ASPECT)) {
+            item.removeEnchantment(Enchantment.FIRE_ASPECT);
+        }
     }
 
     private String enchantId(Enchantment enchantment) {
