@@ -10,7 +10,10 @@ import pl.rustbuild.command.*;
 
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.type.Ladder;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -166,39 +169,65 @@ public final class CraftingListener implements Listener {
     // =========================================================
 
     /**
-     * "Adventure-like" blokada jeszcze PRZED BlockPlaceEvent.
-     * Na cudzym terenie TC klient nie moze nawet uzyc bloku do postawienia,
-     * wiec nie ma charakterystycznego migniecia postawionego/anulowanego bloku.
-     * Wyjatek: drabina, ktora na cudzym TC kosztuje 32 sztuki za 1 placement.
+     * Na wrogim TC gracz jest juz FAKTYCZNIE w GameMode.ADVENTURE
+     * (ustawia to ToolCupboardManager), wiec zwyklych blokow klient nawet nie
+     * probuje stawiac. Jedyny wyjatek to raidowa drabina: obslugujemy ja
+     * recznie, bo vanilla Adventure nie pozwolilby jej postawic.
      */
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void denyHostilePlacementAttempt(PlayerInteractEvent e) {
-        if (e.getPlayer().getGameMode() == org.bukkit.GameMode.CREATIVE) return;
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void hostileAdventureLadder(PlayerInteractEvent e) {
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK || e.getClickedBlock() == null) return;
 
         ItemStack used = e.getItem();
-        if (used == null || used.getType().isAir() || !used.getType().isBlock()) return;
+        if (used == null || used.getType() != Material.LADDER) return;
 
-        Block target = e.getClickedBlock().getRelative(e.getBlockFace());
-        if (plugin.cupboards().hostileTerritoryCenter(
-                e.getPlayer(), target.getLocation()) == null) {
+        Player player = e.getPlayer();
+        BlockFace face = e.getBlockFace();
+        if (face != BlockFace.NORTH
+                && face != BlockFace.SOUTH
+                && face != BlockFace.EAST
+                && face != BlockFace.WEST) {
             return;
         }
 
-        if (used.getType() == Material.LADDER) {
-            if (countLadders(e.getPlayer()) >= 32) return;
+        Block target = e.getClickedBlock().getRelative(face);
+        if (plugin.cupboards().hostileTerritoryCenter(
+                player, target.getLocation()) == null) {
+            return;
+        }
 
-            e.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
-            e.getPlayer().sendMessage(
+        // Od tej chwili to my obslugujemy placement - vanilla Adventure
+        // nie moze ani postawic itemu, ani pobrac jednej sztuki ze stacka.
+        e.setCancelled(true);
+        e.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
+        e.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
+
+        if (countLadders(player) < 32) {
+            player.sendMessage(
                     ChatColor.RED + "Zeby postawic drabine na wrogim terenie potrzebujesz 32 sztuk."
             );
             return;
         }
 
-        e.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
+        if (!Placer.isReplaceableDecoration(target.getType())
+                || !e.getClickedBlock().getType().isSolid()) {
+            ActionBar.send(player, ChatColor.RED + "Tutaj nie mozesz postawic drabiny.");
+            return;
+        }
+
+        Ladder ladder = (Ladder) Material.LADDER.createBlockData();
+        ladder.setFacing(face);
+        target.setBlockData(ladder, true);
+
+        // Manualny placement nie zuzywa itemu sam, wiec pobieramy pelne 32.
+        takeLadders(player, 32);
+        player.updateInventory();
+        player.playSound(target.getLocation(), Sound.BLOCK_LADDER_PLACE, 1.0F, 1.0F);
+
         ActionBar.send(
-                e.getPlayer(),
-                ChatColor.RED + "Nie mozesz stawiac blokow na terenie cudzej Szafy"
+                player,
+                ChatColor.YELLOW + "Drabina na wrogim terenie: "
+                        + ChatColor.RED + "-32 drabiny"
         );
     }
 
@@ -211,15 +240,11 @@ public final class CraftingListener implements Listener {
         boolean hostileTerritory = plugin.cupboards().hostileTerritoryCenter(
                 e.getPlayer(), e.getBlockPlaced().getLocation()) != null;
 
-        // Drabina jest specjalnym raidowym wyjatkiem:
-        // - na swoim terenie / bez TC stawia sie normalnie za 1 sztuke,
-        // - na cudzym TC wymaga lacznie 32 drabin za jedno postawienie.
+        // Poza wrogim TC drabina jest zwyklym blokiem i kosztuje 1 sztuke.
+        // Na wrogim TC placement obsluguje hostileAdventureLadder().
         if (type == Material.LADDER) {
-            if (hostileTerritory && countLadders(e.getPlayer()) < 32) {
+            if (hostileTerritory) {
                 e.setCancelled(true);
-                e.getPlayer().sendMessage(
-                        ChatColor.RED + "Zeby postawic drabine na wrogim terenie potrzebujesz 32 sztuk."
-                );
             }
             return;
         }
@@ -249,31 +274,6 @@ public final class CraftingListener implements Listener {
         // stawiane jako zwykly vanilla blok.
         e.setCancelled(true);
         ActionBar.send(e.getPlayer(), ChatColor.RED + "Nie mozesz stawiac tego bloku na mapie");
-    }
-
-    /**
-     * BlockPlaceEvent jest juz zaakceptowany. Vanilla zuzyje 1 drabine,
-     * a tick pozniej zabieramy pozostale 31, czyli laczny koszt wynosi 32.
-     * MONITOR + ignoreCancelled gwarantuje, ze oplata nie poleci za placement
-     * anulowany przez jakikolwiek inny system.
-     */
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void chargeHostileLadder(BlockPlaceEvent e) {
-        if (e.getPlayer().getGameMode() == org.bukkit.GameMode.CREATIVE) return;
-        if (e.getBlockPlaced().getType() != Material.LADDER) return;
-        if (plugin.cupboards().hostileTerritoryCenter(
-                e.getPlayer(), e.getBlockPlaced().getLocation()) == null) return;
-
-        Player player = e.getPlayer();
-        plugin.getServer().getScheduler().runTask(plugin, () -> {
-            takeLadders(player, 31);
-            player.updateInventory();
-            ActionBar.send(
-                    player,
-                    ChatColor.YELLOW + "Drabina na cudzym terenie: "
-                            + ChatColor.RED + "-32 drabiny"
-            );
-        });
     }
 
     private int countLadders(Player player) {
